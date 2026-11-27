@@ -7,7 +7,6 @@ import { apiSettings } from '@/api/settings';
 import { extractPlotSection, isPlotPromptMode, plotEligible, plotSystemPrompt } from '@/plot/model';
 import { plotPresetCompatibility } from '@/plot/presets';
 import { listPlotBeatOptions } from '@/plot/architecture';
-import KnowledgePanel from './KnowledgePanel.vue';
 import WorldbookPanel from './WorldbookPanel.vue';
 import { memory, derivedMeta } from '@/memory/store';
 import { cleanBody } from '@/memory/timeTag';
@@ -197,7 +196,6 @@ function appendDraft() {
       <p v-if="plot.data.delivery.status === 'submitted'" class="hint">本轮用户输入与推演结果已交给酒馆；用户消息正文保持原样。可在设置中开启「在用户消息展示推演」，展开查看已保存的建议。正文模型是否采纳仍取决于本轮生成。</p>
       <details v-if="plot.data.delivery.prompt"><summary>查看提交给正文的用户层内容</summary><pre>{{ plot.data.delivery.prompt }}</pre></details>
     </div>
-    <KnowledgePanel />
     <div class="panel">
       <label>剧情推进预设
         <BbsSelect :model-value="plot.data.settings.presetName" :options="presetOptions" aria-label="剧情推进预设" @update:model-value="selectPlotPreset" />

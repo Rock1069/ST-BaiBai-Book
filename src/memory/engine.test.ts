@@ -249,26 +249,6 @@ describe('summary request roles', () => {
     expect(JSON.stringify(chat[0].extra?.bbs_leaf)).not.toContain('Key, place, contact and appointment recorded.');
   });
 
-  it('only commits grounded character knowledge from the generated scene', async () => {
-    const chat = [message(false, { mes: '艾琳听见陆家豪说：“钥匙藏在车里。”她记住了。' })];
-    useChat(chat);
-    vi.mocked(client.requestViaMainApi).mockResolvedValue(JSON.stringify({
-      ...summary,
-      knowledge: { upsert: [
-        { actor: '艾琳', fact: '钥匙藏在车里', status: 'heard', source: '陆家豪告知', evidence: '艾琳听见陆家豪说：“钥匙藏在车里。”' },
-        { actor: '李明', fact: '钥匙藏在车里', status: 'known', source: '旁白', evidence: '钥匙藏在车里' },
-      ] },
-    }));
-
-    await summarizeFloor(0);
-
-    expect(chat[0].extra?.bbs_leaf?.delta.knowledge?.upsert).toEqual([
-      expect.objectContaining({ actor: '艾琳', fact: '钥匙藏在车里', status: 'heard', source: '陆家豪告知',
-        factId: expect.stringMatching(/^kf:/), origin: expect.objectContaining({ evidence: '艾琳听见陆家豪说：“钥匙藏在车里。”' }) }),
-    ]);
-    expect(memory.knowledge).toEqual(chat[0].extra?.bbs_leaf?.delta.knowledge?.upsert);
-  });
-
   it.each(['\n', '\r\n'])('numbers cleaned source paragraphs without changing stored chat (newline=%j)', async newline => {
     const body = [
       '<thinking>Discarded audit.</thinking>',

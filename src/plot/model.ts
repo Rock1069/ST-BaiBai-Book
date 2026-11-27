@@ -152,7 +152,7 @@ export function buildPlotMessages(settings: PlotSettings, input: string, recent:
   return messages;
 }
 
-export function plotInjection(text: string, directive = '', input = '', knowledge = ''): string {
+export function plotInjection(text: string, directive = '', input = ''): string {
   const result = (directive.trim() === DEM_STABS_DIRECTIVE ? selectedDemStabsPlan(text) : text).trim();
   const originalInput = input.trim();
   const template = directive.trim();
@@ -180,7 +180,6 @@ export function plotInjection(text: string, directive = '', input = '', knowledg
   return [
     `【本轮用户输入（原文）】\n${originalInput || '依据当前聊天继续'}`,
     `【本轮剧情推进规划：下一段创作依据，尚未发生】\n${planned}`,
-    knowledge,
     '请以本轮用户输入和已发生事实为准，在不冲突的前提下，把规划中的场景位置、人物行动、时间和关键事件实际落实到下一段正文。不要只借用相同的人名、物品或地点而忽略动作与因果。规划属于未来建议，不要写成既成的回忆；规划中的角色台词若涉及其未亲历、未听到且无人告知的私密前情，不得照写或临时补造传播路径。遇到不合理处可自然调整。',
   ].join('\n\n');
 }

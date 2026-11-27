@@ -4,7 +4,6 @@ import { requestCompletion, requestViaMainApi } from '@/api/client';
 import { getContext, type STMessage } from '@/st/context';
 import { toast } from '@/st/toast';
 import { memory } from '@/memory/store';
-import { formatKnowledge } from '@/memory/knowledge';
 import { buildStateInjectionText, renderHistoryNodes, selectHistoryNodesBefore } from '@/memory/inject';
 import { currentSummaryPromise, fetchCharCard, fetchEncounterProfile, fetchPlotWorldInfo, fetchUserPersona } from '@/memory/engine';
 import { cleanBody, stripThinkBlocks } from '@/memory/timeTag';
@@ -196,7 +195,7 @@ function delivery(status: 'submitted' | 'skipped', source: 'auto' | 'manual', in
 function submitPlot(text: string, source: 'auto' | 'manual', input: string, directive = resultDirective(), reused = false): void {
   const fn = getContext()?.setExtensionPrompt;
   if (!fn) { delivery('skipped', source, input, '当前 ST 不支持扩展提示注入'); return; }
-  const prompt = plotInjection(text, directive, input, formatKnowledge(memory.knowledge));
+  const prompt = plotInjection(text, directive, input);
   fn(PLOT_PROMPT_KEY, prompt, PLOT_POSITION_IN_CHAT, 0, false, PLOT_ROLE_USER);
   injectedUser = latestUserMessage();
   delivery('submitted', source, input, '', prompt, reused);
@@ -304,9 +303,8 @@ export async function generatePlot(input = plot.data.draft, weatherPrepared = fa
     const recent = ctx.chat.map((m, i) => ({ m, i })).filter(({ m }) => plotEligible(m)).slice(-settings.contextCount);
     const historyNodes = selectHistoryNodesBefore(memory.summaries, ctx.chat, ctx.chat.length);
     const priorNodes = historyNodes.filter(n => n.msgIndex < (recent[0]?.i ?? ctx.chat.length));
-    const knowledge = formatKnowledge(memory.knowledge);
     const stateBriefing = buildStateInjectionText();
-    const state = [stateBriefing, knowledge && !stateBriefing.includes(knowledge) ? knowledge : ''].filter(Boolean).join('\n\n');
+    const state = stateBriefing;
     const charCard = fetchCharCard();
     const persona = fetchUserPersona();
     const card = [charCard, persona].filter(Boolean).join('\n\n');
@@ -329,7 +327,7 @@ export async function generatePlot(input = plot.data.draft, weatherPrepared = fa
       const history = renderHistoryNodes(priorNodes);
       const indexed = historyNodes.slice(-120).map((node, i) => ({ code: `AM${String(i + 1).padStart(4, '0')}`, text: node.text.slice(0, 2200) }));
       const previousFiles = /\{\{file\}\}/i.test(plotPresetDirective(preset)) ? priorSubmittedFiles(ctx.chat) : '';
-      const materials: PlotMaterials = { input, recent: recentText, history, state, knowledge, encounter, realism: settings.realism, previousFiles, world, card: charCard, persona, indexed };
+      const materials: PlotMaterials = { input, recent: recentText, history, state, encounter, realism: settings.realism, previousFiles, world, card: charCard, persona, indexed };
       let previous = '';
       const taskResults: string[] = [];
       const recalled: string[] = [];

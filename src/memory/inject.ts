@@ -18,7 +18,6 @@ import { fmtItems, fmtPlans, fmtResolvedPlans, renderVarsState, selectRecentReso
 import { fmtLifeDetail } from './lifeDetails';
 import { fmtNpcAffinity, fmtNpcTiesContext, NPC_AFFINITY_BRIEFING } from './npcRelations';
 import { memory } from './store';
-import { formatKnowledge } from './knowledge';
 import { getWeatherBriefing } from '@/weather/store';
 import { compactTimeLabel, formatRange, latestStoryTime, splitTimeLabel, timeTagPrompt } from './timeTag';
 import { relativeTimeLabel, weekdayLabel, ageDisplay, calculateRelativeDays } from './timeRel';
@@ -40,7 +39,6 @@ const LEGACY_INJECT_KEY = 'baibai_book_memory';
 /** 拆分后的 setExtensionPrompt keys;同 key 重复 set 即覆盖,天然幂等 */
 const HISTORY_INJECT_KEY = 'baibai_book_memory_history';
 const STATE_INJECT_KEY = 'baibai_book_memory_state';
-const KNOWLEDGE_GUARD_KEY = 'baibai_book_knowledge_guard';
 /** 时间标签固定提示词槽:注入主对话,要求每条正文前后输出 <bbs_start>/<bbs_end> */
 const TIMETAG_INJECT_KEY = 'baibai_book_time_tag';
 /** 历史摘要尽量放到聊天上下文顶部;当前状态贴近最近对话 */
@@ -50,7 +48,6 @@ const STATE_INJECT_DEPTH_BEFORE_LATEST_AI = 2;
 /** 时间标签提示词独立注入到 D0(最底、最贴近下一条回复),作为对「下一条回复」的最强指令,
  *  不与状态快照(D1/D2)同层 */
 const TIMETAG_INJECT_DEPTH = 0;
-const KNOWLEDGE_GUARD_PROMPT = '【角色知情校验】依据已经发生的正文事件和真实传播路径判断每个角色知道什么。摘要、总结和叙述者视角不是角色的知识。知道两人见面，不等于知道密谈内容；私密场景外的角色没有目睹、偷听或获告知的证据时，不得说出具体内容，也不要临时编造传播路径。听说和怀疑不能写成确知。';
 
 /**
  * 一条叶子是否「已启用」(应注入)。
@@ -629,9 +626,6 @@ export function buildStateInjectionText(): string {
     const npcBlock = fmtNpcContext(memory.npcs, memory.scenes, here, locPath, memory.state.time, memory.characterMilestones);
     if (npcBlock) st.push(`NPC名册:\n${npcBlock}`);
   }
-  const knowledge = formatKnowledge(memory.knowledge);
-  if (knowledge) st.push(knowledge);
-
   const openPlans = memory.plans
     .filter(p => p.status === 'open')
     .map(p => ({ kind: p.kind, content: p.content, createdTime: p.createdTime, targetTime: p.targetTime }));
@@ -659,7 +653,7 @@ export function buildStateInjectionText(): string {
   // 状态块在有任何有意义内容时才注入(物品/计划即使空也会有「(无)」占位,
   // 但只要存在摘要或时间/地点就值得带上整块)
   const hasProtagonist = inj.protagonist && Object.values(memory.protagonist).some(value => !!oneLine(value));
-  const hasState = memory.state.time || memory.state.location || (inj.sceneFocus && memory.state.sceneFocus) || hasProtagonist || (itemsOn && memory.items.length) || (scenesOn && memory.scenes.length) || (npcsOn && memory.npcs.length) || memory.knowledge?.length || openPlans.length || hasVarState || (inj.lifeDetails && memory.lifeDetails.length);
+  const hasState = memory.state.time || memory.state.location || (inj.sceneFocus && memory.state.sceneFocus) || hasProtagonist || (itemsOn && memory.items.length) || (scenesOn && memory.scenes.length) || (npcsOn && memory.npcs.length) || openPlans.length || hasVarState || (inj.lifeDetails && memory.lifeDetails.length);
   if (!hasState && !weatherBlock) return '';
   // 首尾私密简报框定,避免主模型把状态快照当成要复述/输出的模板(正文后跟吐一份状态)
   return `${MEMORY_BRIEFING_NOTE}\n[当前状态]\n${st.join('\n')}\n${MEMORY_BRIEFING_END}`;
@@ -691,7 +685,6 @@ export function estimateInjectionTokenBreakdown(): { summary: number; other: num
     summary: estimateTextTokens([buildHistoryInjectionText()]),
     other: estimateTextTokens([
       buildStateInjectionText(),
-      KNOWLEDGE_GUARD_PROMPT,
       apiSettings.autoSummaryEnabled ? timeTagPrompt() : '',
     ]),
   };
@@ -712,7 +705,6 @@ export function refreshInjection(): void {
   fn(LEGACY_INJECT_KEY, '', IN_CHAT, STATE_INJECT_DEPTH_BEFORE_LATEST_AI, false, ROLE_SYSTEM, null);
   fn(HISTORY_INJECT_KEY, buildHistoryInjectionText(), IN_CHAT, HISTORY_INJECT_DEPTH, false, ROLE_SYSTEM, null);
   fn(STATE_INJECT_KEY, buildStateInjectionText(), IN_CHAT, stateDepth, false, ROLE_SYSTEM, null);
-  fn(KNOWLEDGE_GUARD_KEY, KNOWLEDGE_GUARD_PROMPT, IN_CHAT, TIMETAG_INJECT_DEPTH, false, ROLE_SYSTEM, null);
   // 时间标签固定提示词:跟随自动摘要开关注入主对话,关闭时注入空串(等于清除)
   fn(TIMETAG_INJECT_KEY, apiSettings.autoSummaryEnabled ? timeTagPrompt() : '', IN_CHAT, TIMETAG_INJECT_DEPTH, false, ROLE_SYSTEM, null);
 }
@@ -724,6 +716,5 @@ export function clearInjection(): void {
   ctx?.setExtensionPrompt?.(LEGACY_INJECT_KEY, '', IN_CHAT, STATE_INJECT_DEPTH_BEFORE_LATEST_AI, false, ROLE_SYSTEM, null);
   ctx?.setExtensionPrompt?.(HISTORY_INJECT_KEY, '', IN_CHAT, HISTORY_INJECT_DEPTH, false, ROLE_SYSTEM, null);
   ctx?.setExtensionPrompt?.(STATE_INJECT_KEY, '', IN_CHAT, stateDepth, false, ROLE_SYSTEM, null);
-  ctx?.setExtensionPrompt?.(KNOWLEDGE_GUARD_KEY, '', IN_CHAT, TIMETAG_INJECT_DEPTH, false, ROLE_SYSTEM, null);
   ctx?.setExtensionPrompt?.(TIMETAG_INJECT_KEY, '', IN_CHAT, TIMETAG_INJECT_DEPTH, false, ROLE_SYSTEM, null);
 }

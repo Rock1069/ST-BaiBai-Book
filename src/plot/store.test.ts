@@ -12,7 +12,7 @@ import { REALISM_GUIDANCE } from './realism';
 
 vi.mock('@/memory/engine', () => ({ currentSummaryPromise: () => null, fetchCharCard: () => '角色设定', fetchUserPersona: () => '', fetchWorldInfo: async () => '', fetchPlotWorldInfo: async () => '' }));
 vi.mock('@/memory/inject', () => ({ buildStateInjectionText: () => '当前状态', renderHistoryNodes: () => '历史', selectHistoryNodesBefore: () => [] }));
-vi.mock('@/memory/store', () => ({ memory: { summaries: [], knowledge: [] } }));
+vi.mock('@/memory/store', () => ({ memory: { summaries: [] } }));
 
 const msg = (mes = '正文', user = false): STMessage => ({ name: '角色', mes, is_user: user, is_system: false });
 let ctx: STContext;

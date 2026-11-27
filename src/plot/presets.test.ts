@@ -38,11 +38,10 @@ describe('第三方剧情推进预设', () => {
     expect(messages).toHaveLength(1);
     expect(messages[0].content).toContain('当前位置：大厅');
   });
-  it.each([false, true])('第三方预设保留角色认知和末尾预填充，写实模式=%s', realism => {
+  it.each([false, true])('第三方预设保留末尾预填充，写实模式=%s', realism => {
     const task = { promptGroup: [{ role: 'USER', content: '$8' }, { role: 'ASSISTANT', content: '<think>' }] };
-    const messages = renderPresetMessages(task, { ...materials, realism, knowledge: '艾琳：确知钥匙在车里' }, '上一阶段');
+    const messages = renderPresetMessages(task, { ...materials, realism }, '上一阶段');
     expect(messages.at(-1)).toEqual({ role: 'assistant', content: '<think>' });
-    expect(messages.some(m => m.role === 'system' && m.content.includes('艾琳：确知钥匙在车里'))).toBe(true);
     expect(messages.some(m => m.content.includes('上一阶段'))).toBe(true);
     expect(messages.filter(m => m.role === 'system' && m.content === REALISM_GUIDANCE)).toHaveLength(realism ? 1 : 0);
   });

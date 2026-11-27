@@ -54,11 +54,10 @@ describe('剧情推进输入与持久化', () => {
     expect(prompt).not.toContain('{{act}}');
     expect(prompt).not.toContain('$8');
   });
-  it('把预设的认知轨迹作为本轮建议，同时保留已发生正文的认知边界', () => {
+  it('把预设的认知轨迹作为本轮建议交给正文', () => {
     const prompt = plotInjection('<act>她询问钥匙</act><dm_track>艾琳听说钥匙在车里</dm_track>',
-      '行动：{{act}}', '去车库', '【角色认知边界】\n艾琳：听说钥匙在车里');
+      '行动：{{act}}', '去车库');
     expect(prompt).toContain('【本轮推演的角色认知建议｜尚未由正文验证】');
-    expect(prompt).toContain('【角色认知边界】');
     expect(prompt).toContain('艾琳听说钥匙在车里');
   });
 });

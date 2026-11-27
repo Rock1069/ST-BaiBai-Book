@@ -14,7 +14,6 @@ import { buildBatchSummaryPrompt, buildBatchThinking, buildCharCardSystem, build
 import { clampToTimeTags, cleanBody, parseTimeRange, syncTimeTagRegex, writeItemLogTag, writeVarLogTag } from './timeTag';
 import { renderSourceHints, type SourceExcerpt } from './sourceHints';
 import { memory, recomputeDerived, scheduleLeafFlush } from './store';
-import { formatKnowledge, groundedKnowledgeEvents } from './knowledge';
 import type { LeafExtra, SummaryDelta } from './types';
 import { scheduleVectorIndex } from './vector';
 import { invalidateRecallCache } from './vector/cache';
@@ -1161,24 +1160,10 @@ function applyLeafForFloor(
     stateBefore.characterMilestones.slice(-40),
     stateBefore.npcs.filter(npc => npc.important).map(npc => npc.name),
   );
-  const ctx = getContext();
-  const knowledgeRoster = [
-    ctx?.name1,
-    ctx?.name2,
-    ...stateBefore.npcs.map(npc => npc.name),
-    ...(delta.npcs?.add ?? []).map(npc => npc.name),
-    ...(delta.npcs?.update ?? []).map(npc => npc.name),
-  ].filter((name): name is string => !!name?.trim());
   // 时间起止:标签优先(与新剧情同源不漂移);标签缺的那端用 AI 补的 timeStart/timeEnd 兜底。
   const timeStart = tag.start || llmOptionalScalar(delta.timeStart) || undefined;
   const timeEnd = tag.end || llmOptionalScalar(delta.timeEnd) || llmOptionalScalar(delta.time) || undefined;
   const leafId = replaceLeaf?.id ?? makeLeafId();
-  const grounded = groundedKnowledgeEvents(delta.knowledgeEvents, sourceContent, knowledgeRoster, {
-    prior: stateBefore.knowledge,
-    sceneParticipants: delta.sceneFocus?.participants ?? stateBefore.state.sceneFocus?.participants,
-    leafId, floor: aiFloor, time: timeEnd || timeStart,
-  });
-  if (grounded.length) storedDelta.knowledgeEvents = grounded;
   // 状态当前时间(覆盖型):用结束时间(本段最后时刻);取不到则保留既有状态。
   if (timeEnd) storedDelta.time = timeEnd;
   const weatherElapsed = groundedWeatherElapsed(delta.weather, sourceContent);
@@ -1263,8 +1248,6 @@ async function summarizeFloorWork(
     npcs: stateBefore.npcs.map(n => ({ name: n.name, gender: n.gender, age: n.age, ageTime: n.ageTime, relation: n.relation, affinityInner: n.affinityInner, affinityOuter: n.affinityOuter, affinityNote: n.affinityNote, ties: n.ties, title: n.title, personality: n.personality, important: n.important, outfit: n.outfit, condition: n.condition, follow: n.follow, location: n.location,
       // 在场标记按「本楼之前」的状态算,要 AI 逐个对照做离场/归场对账(与注入端同一权威判定)
       presence: classifyNpcPresence(n, stateBefore.scenes, stateBefore.state.location, stateBefore.state.locationPath) })),
-    knowledge: formatKnowledge(stateBefore.knowledge, true),
-    knowledgeActors: [ctx.name1, ctx.name2, ...stateBefore.npcs.map(n => n.name)],
     openPlans: openPlansOrdered.map(p => ({ kind: p.kind, content: p.content, createdTime: p.createdTime, targetTime: p.targetTime })),
     // 近期已完成计划:与注入端同口径,截止点用本楼之前的状态(不泄漏未来)
     resolvedPlans: selectRecentResolvedPlans(stateBefore.plans, apiSettings.recentResolvedPlansCount),

@@ -40,7 +40,6 @@ export const SUMMARY_MACROS: PromptMacro[] = [
   { token: '{{scenes_block}}', desc: '已知地点清单(避免重复记录)' },
   { token: '{{npcs_block}}', desc: '已登场的 NPC 名册(避免重复记录)' },
   { token: '{{milestones_block}}', desc: '主要角色已发生的关键经历(避免重复记录)' },
-  { token: '{{knowledge_block}}', desc: '角色认知边界(已发生正文的认知记录)' },
   { token: '{{plans_block}}', desc: '未了结的计划/悬念' },
   { token: '{{resolved_plans_block}}', desc: '近期已了结的计划/悬念(含了结方式/原因,防重复记录)' },
   { token: '{{vars_block}}', desc: '自定义变量当前状态(JSON)' },
@@ -428,10 +427,6 @@ const SUMMARY_INPUT = `【主角】{{user}}  【角色】{{char}}
 {{npcs_block}}
 - 主要角色经历时间线(已发生的关键节点,用编号 m1/m2…指代;只读参考,勿重复记录):
 {{milestones_block}}
-- 角色认知(本楼之前;未列出的秘密不能推定为角色已知):
-{{knowledge_block}}
-- 角色名册(仅供校验事件的实际知情者姓名；不要逐人生成“不知道”记录):
-{{knowledge_actors_block}}
 - 未了结的计划/悬念(用编号 p1、p2… 指代):
 {{plans_block}}
 - 近期已了结的计划/悬念(含了结方式与原因,只读参考;它们已结案,**禁止**再 plans.add 一遍,也不要 resolve):
@@ -476,7 +471,6 @@ ${RULE_LONGTERM_DB}
     "update": [{ "name": "已有NPC名", "gender": "补填性别(可选)", "age": "补填或正文明确纠正后的年龄(可选,勿按时间流逝自行换算)", "relation": "质变后的新关系(可选,称谓在前;仅限明确说出/约定/无歧义客观事件,吵架冷战不算)", "ties": "更新后的完整人际关系(可选,整体覆盖)", "affinityInner": "可选:五档整数-2/-1/0/1/2或null,不变省略", "affinityOuter": "可选:独立五档整数或null,不变省略", "affinityNote": "可选:稳定的一句依据/表现说明,不变省略", "title": "新身份(可选)", "desc": "新固定外貌(可选)", "personality": "新性格(可选)", "outfit": "换装后的当前着装(可选;空字符串=清空)", "condition": "变化后的状态(可选;痊愈/恢复正常填空字符串清空)", "important": "升/降主要角色true/false(可选)", "location": "新所在地(可选;离场去向未明填空字符串=所在不明,不要保留旧地点;随行时不要写)", "follow": "随行true/离队false(可选;离队要显式写 false,空 location 不能代替)" }],
     "remove": ["永久退场的已有NPC名"]
   },
-  "knowledgeEvents": [{ "kind": "event|transmission", "factId": "传播已有事实时复用上方 kf: 编号；新事实省略", "fact": "会影响后续行动的具体事实", "audience": ["实际亲历、看到或听到此信息的角色姓名"], "visibility": "private|open|unclear", "mode": "known|heard|suspected", "source": "亲历、目睹、谁告知或何处听闻", "evidence": "本轮正文中连续的逐字原句(至少4字)" }],
   "plans": {
     "add": [{ "kind": "plan", "content": "新出现的计划/目标", "createdTime": "立计划时的故事内时间", "targetTime": "打算完成的目标时间(见下)" }, { "kind": "suspense", "content": "正文明确留下的待揭晓事实,或已经启动且等待结果的外部事件", "createdTime": "悬念出现时的故事内时间" }],
     "resolve": [{ "id": "p1", "outcome": "done|cancelled|failed", "reason": "一句话:为什么/如何了结(见下方【核销/了结】)" }]
@@ -494,8 +488,6 @@ ${RULE_SCENES}
 ${RULE_NPCS}
 
 ${RULE_CHARACTER_MILESTONES}
-
-【角色认知事件规则】knowledgeEvents 是正文事实和传播事件日志，不是逐角色填表。summary 是读者视角，绝不能据摘要、世界书、角色卡、推演建议或旁白的全知视角推断角色知情。只从【本轮对话】已经发生的正文提取关键事件，每件事实只写一条 event；audience 仅列实际参与、目睹、听到内容或被明确告知的角色。私密事件且正文明确排除旁人时 visibility=private；其他角色不用逐一写 unknown，程序会从私密场景和传播路径推导边界。公开场景也不能自动让全部名册角色知情。事件发生与谈话具体内容是不同事实：旁人知道两人见面，不等于听到谈话。已有事实后来被告知、偷听、查证时，写 transmission 并复用旧 factId 和原 fact；只有正文写出明确传播路径才可传递。传闻 mode=heard；有线索的推测 mode=suspected；可靠亲历/确认才为 known。角色的发问或指控不能证明其亲历。每条 evidence 必须是本轮正文中连续逐字片段；无原句不写。不要编造传播、旁听者或未出现的事实。
 
 ${RULE_PLANS}
 
@@ -774,9 +766,6 @@ interface BuildArgs {
   scenes: { path: string[]; desc?: string }[];
   /** 已登场 NPC(供 AI 复用命名、防重复记录、判断状态更新) */
   npcs: NpcSummaryView[];
-  knowledge?: string;
-  /** 角色认知记账时可明确列为“未获知”的既有角色名册。 */
-  knowledgeActors?: string[];
   /** 未了结计划(顺序即编号 p1..pn);createdTime/targetTime 为故事内时间(可空) */
   openPlans: { kind: 'plan' | 'suspense'; content: string; createdTime?: string; targetTime?: string }[];
   /** 近期已完成的计划/悬念(已按 resolvedAt 倒序取好最近 N 条);防副模型重复记录。空数组→渲染「(无)」 */
@@ -1149,12 +1138,9 @@ export function buildSummaryPrompt(a: BuildArgs): { system: string; user: string
     itemlog_block: fmtItemLog(a.itemLog),
     scenes_block: fmtScenes(a.scenes),
     npcs_block: fmtNpcs(a.npcs),
-    knowledge_actors_block: [...new Set([a.user, a.char, ...(a.knowledgeActors ?? [])].map(name => oneLine(name)).filter(Boolean))]
-      .map(name => `  - ${name}`).join('\n') || '  (无在册角色)',
     milestones_block: fmtCharacterMilestones(a.characterMilestones ?? []),
     milestones_field: CHARACTER_MILESTONES_FIELD_TMPL,
     milestones_rule: `\n${RULE_CHARACTER_MILESTONES}\n`,
-    knowledge_block: a.knowledge || '(尚无可靠认知记录)',
     plans_block: fmtPlans(a.openPlans),
     resolved_plans_block: fmtResolvedPlans(a.resolvedPlans),
     scenefocus_block: fmtSceneFocus(a.sceneFocus),
@@ -1184,8 +1170,7 @@ export function buildSummaryPrompt(a: BuildArgs): { system: string; user: string
     };
   }
   const prompt = fill(custom, macros);
-  const supplements = [PROTAGONIST_PROTOCOL_SUPPLEMENT, RULE_ABSOLUTE_TIME_LANGUAGE, SCENE_FOCUS_PROTOCOL_SUPPLEMENT,
-    '【角色认知事件协议】最终 JSON 可含 knowledgeEvents:[{kind:"event|transmission",factId?,fact,audience:["实际获知者"],visibility:"private|open|unclear",mode:"known|heard|suspected",source,evidence}]。只提取会影响后续行动的事实，每件新事实只写一条 event；同一事实传播时写 transmission 并复用已有 [kf:编号] 和原 fact。audience 只列本轮正文明确亲历、看到、听到或获告知的人，不逐人写 unknown。私密事件 visibility=private 需有正文排除旁人的证据；未在场者无传播路径不可知。事件发生和密谈内容分开记录。evidence 必须是本轮正文连续逐字原句(至少4字)，无证据不写。角色发问不能证明其亲历；摘要、世界书、角色卡和推演草案不是知情来源。'];
+  const supplements = [PROTAGONIST_PROTOCOL_SUPPLEMENT, RULE_ABSOLUTE_TIME_LANGUAGE, SCENE_FOCUS_PROTOCOL_SUPPLEMENT];
   supplements.push(LIFE_DETAILS_PROTOCOL_SUPPLEMENT);
   supplements.push(CHARACTER_MILESTONES_PROTOCOL_SUPPLEMENT);
   supplements.push(NPC_NETWORK_PROTOCOL_SUPPLEMENT);
@@ -1202,8 +1187,6 @@ export function buildSummaryPrompt(a: BuildArgs): { system: string; user: string
     system: fill(supplements.join('\n\n'), macros),
     user: `${prompt}\n\n【主角当前档案(本轮之前,只读参考)】\n${macros.protagonist_block}`
       + (prompt.includes(macros.npcs_block) ? '' : `\n\n【已登场NPC(本轮之前,好感估计只作基线,不重复结算)】\n${macros.npcs_block}`)
-      + (prompt.includes(macros.knowledge_block) ? '' : `\n\n【角色认知(本轮之前)】\n${macros.knowledge_block}`)
-      + (prompt.includes(macros.knowledge_actors_block) ? '' : `\n\n【角色名册（只用于校验实际知情者姓名）】\n${macros.knowledge_actors_block}`)
       + (prompt.includes(macros.milestones_block.trim()) ? '' : `\n\n【主要角色经历时间线(本轮之前)】\n${macros.milestones_block}`)
       + (prompt.includes(macros.lifedetails_block.trim()) ? '' : `\n\n${macros.lifedetails_block}`),
   };
@@ -1411,7 +1394,6 @@ ${SUMMARY_OUTPUT_PROTOCOL}
    - 主要角色盘点:有角色已成为**反复出场的核心主演**吗?→ important:true(只标真正主演,别滥标)。名册里 ★ 标记的,重点确认其 outfit/location/condition 是否要刷新。
    - 离场演变(仅限★主要角色):名册里某★主要角色与主角已分开**明显跨越时间**(数日/长旅程)后又出现或被提及?→ 可合理推演并 update 其 outfit/location/condition(多日多半已换装/已移动/伤已变化),避免「重逢还穿老样子」。**仅限主要角色这三个字段,不可外溢到正文/物品/配角。**
    - 有 NPC 永久退场/死亡才 remove;暂时分开不 remove。
-   - knowledgeEvents:按关键事件记录正文原句、实际知情者和传播路径；私密事件只列知情者，不逐人填 unknown。事件发生与谈话内容分开，不从 summary 推断，推演不算。
 
 3. 悬念簿清算(分两步,先计划后悬念)
    - 列出【未了结的计划/悬念】里所有"计划"条目,逐条判断:当前时间是否已越过截止?是否被执行/取消?需了结的记下其编号,准备 plans.resolve 并**标好 outcome + 一句 reason**。
