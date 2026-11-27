@@ -45,7 +45,7 @@ function selectPromptMode(value: string) {
 const promptDescription = computed(() => ({
   classic: '自然衔接：沿用原版内置提示词，优先顺接当前场景。',
   causal: '角色因果：核对行动触发、角色目标与已知信息，再安排一个有即时后果的情节点。',
-  dem_stabs: '场景导演：结合 DEM 的路线与伏笔推进、Stab’s 的人物行为与认知边界，四条候选自动择一；一次调用完成，只把选定规划交给正文。',
+  dem_stabs: '场景导演：结合 DEM 的路线与伏笔推进、Stab’s 的人物行为与认知边界，四条候选自动择一；一次调用完成，只把选定规划交给正文。含时间刻度、换幕手法与到期兑现。',
   custom: '自定义：使用下方提示词；原有自定义内容会保留。',
 })[plot.data.settings.promptMode]);
 const newPresetName = ref('');

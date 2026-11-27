@@ -8,9 +8,9 @@ function template(name) {
   return match[1];
 }
 const preset = {
-  name: '柏宝书 · DEM × Stab’s · 场景导演 v1.0',
-  version: '1.0',
-  description: '根据 DEM 与 Stab’s 的设计重新编写的中文单回合规划；四条候选自动择一，结合已有记忆和人物认知边界。',
+  name: '柏宝书 · DEM × Stab’s · 场景导演 v1.1',
+  version: '1.1',
+  description: '根据 DEM 与 Stab’s 的设计重新编写的中文单回合规划；四条候选自动择一，结合已有记忆和人物认知边界，并按时间刻度、换幕手法与到期窗口推进。',
   sourceReferences: [
     { name: 'DEUS EX MACHINA V2.5', author: 'lsennn / Fay', url: 'https://github.com/lsennn/Deus-ex-machina' },
     { name: 'Stab’s Directives V3.0.1', author: 'Zorgonatis', url: 'https://github.com/Zorgonatis/Stabs-EDH' },
