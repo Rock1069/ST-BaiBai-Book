@@ -223,6 +223,64 @@ export interface MemNpc extends NpcAffinity {
  * 只记录剧情中明确出现、会影响后续续写的客观事实;不从行为推断性格或内心。
  * 地点与物品已有独立状态,不在这里重复。
  */
+/** 知情来源:亲历目睹、被明确告知、听到传闻、自己主动说出去的。 */
+export type KnowSource = 'witness' | 'heard' | 'rumor' | 'self';
+
+/**
+ * 一条知情记录(派生产物)。由叶子 delta 的 knows 展开,
+ * 传闻扩散会在同地点逐跳生成走样版本。没有记录不等于此人明确不知道,只表示尚无证据。
+ */
+export interface MemKnow {
+  id: string;
+  /** 知道这件事的角色名 */
+  npc: string;
+  /** 他相信的内容;传闻版本已经走样,与原始事实不同 */
+  fact: string;
+  source: KnowSource;
+  /** 原始事实的唯一键:同一件事的多个版本共用它,便于串起传播链 */
+  factKey: string;
+  /** 传闻跳数:0 为原始,越大越走样 */
+  hops: number;
+  /** 产生这条记录的楼层与故事时间 */
+  floor?: number;
+  time?: string;
+}
+
+/** 一条正在扩散的传闻:由某角色散布,同地点逐跳传播。 */
+export interface MemRumor {
+  id: string;
+  /** 原始事实键,与 MemKnow.factKey 对应 */
+  factKey: string;
+  /** 未经走样的原始内容 */
+  content: string;
+  /** 散布者 */
+  origin: string;
+  /** 传播发生的地点;空表示不限地点 */
+  location?: string;
+  /** 秘密事件只给模糊风声,不给具体内容 */
+  secret: boolean;
+  /** 已经听过的人 */
+  heardBy: string[];
+  floor?: number;
+  time?: string;
+}
+
+/** 剧情外两名角色的真实交互及余波,只在参与者同场时作为痕迹提示。 */
+export interface MemInteraction {
+  id: string;
+  /** 交互类型:交易/赠物/合作/争执/暗算/求助/结盟/撞破/传信 */
+  kind: string;
+  /** 参与者(两名) */
+  npcs: string[];
+  location?: string;
+  /** 发生了什么 */
+  content: string;
+  /** 实质余波:物品易手、添伤、债务、芥蒂、新盘算 */
+  fallout?: string;
+  floor?: number;
+  time?: string;
+}
+
 export interface MemProtagonist {
   /** 性别/性别表现(正文明确时记录) */
   gender?: string;
@@ -484,6 +542,12 @@ export interface BaibaiMemory {
   scenes: MemScene[];
   /** 派生缓存:登场过的 NPC(从叶子 delta 重放) */
   npcs: MemNpc[];
+  /** 派生缓存:知情账本(谁通过什么途径知道了什么,含传闻扩散后的走样版本) */
+  knows: MemKnow[];
+  /** 派生缓存:正在扩散的传闻(同地点逐跳传播,每跳走样一次) */
+  rumors: MemRumor[];
+  /** 派生缓存:剧情外的角色交互与余波 */
+  interactions: MemInteraction[];
   /** 派生缓存:近期物品变动日志(重放时产出,只留最近若干条) */
   itemLog: ItemLogEntry[];
   /** 派生缓存:主角及角色生活小档案(从叶子 delta 重放) */
@@ -509,6 +573,9 @@ export function createEmptyMemory(): BaibaiMemory {
     characterMilestones: [],
     scenes: [],
     npcs: [],
+    knows: [],
+    rumors: [],
+    interactions: [],
     itemLog: [],
     varTemplates: { global: { json: {}, meaning: '', rule: '' }, char: { json: {}, meaning: '', rule: '' }, chat: { json: {}, meaning: '', rule: '' } },
     vars: {},
@@ -613,6 +680,41 @@ export type SceneOp =
   | { op: 'remove'; path: string[] };
 
 /** AI 摘要返回的完整 JSON(协议保持不变:AI 只产 add/update/remove/resolve) */
+/** AI 输出的知情增量:谁知道了什么,以及谁把什么散布了出去。 */
+export interface KnowDelta {
+  add?: Array<{
+    /** 实际获知者姓名 */
+    npc: string;
+    /** 他获知的内容 */
+    fact: string;
+    /** witness=亲历目睹,heard=被明确告知,self=自己说出去的;rumor 由程序扩散生成,不允许 AI 直接写 */
+    source?: KnowSource;
+    /** 本轮正文中的逐字依据 */
+    evidence?: string;
+  }>;
+  rumor?: Array<{
+    /** 散布者姓名 */
+    origin: string;
+    /** 被散布的原始内容 */
+    content: string;
+    /** 传播地点;留空表示不限地点 */
+    location?: string;
+    /** 正文明确是秘密时只放模糊风声 */
+    secret?: boolean;
+  }>;
+}
+
+/** AI 输出的剧情外交互增量。 */
+export interface InteractionDelta {
+  kind: string;
+  /** 两名参与者 */
+  npcs: string[];
+  location?: string;
+  content: string;
+  fallout?: string;
+  evidence?: string;
+}
+
 export interface SummaryDelta {
   /** 天气计时只提取明确经过的故事时长；天气选择本身由专用生成前流程负责。 */
   weather?: { elapsedMinutes?: number; evidence?: string };
@@ -658,6 +760,10 @@ export interface SummaryDelta {
     /** 按名字移除(永久退场/死亡) */
     remove?: string[];
   };
+  /** 知情账本:这一楼里谁通过什么途径知道了什么,以及谁把什么散布出去了 */
+  knows?: KnowDelta;
+  /** 剧情外交互(两名离场角色的真实动作与余波) */
+  interactions?: InteractionDelta[];
   /** 指令型:计划/悬念增删 */
   plans?: {
     /** createdTime/targetTime 由 AI 直接输出(故事内时间字符串);targetTime 允许模糊或省略 */
@@ -728,6 +834,8 @@ export interface StoredDelta {
     /** 按 NPC 名移除(规范化匹配) */
     remove?: string[];
   };
+  knows?: KnowDelta;
+  interactions?: MemInteraction[];
   plans?: {
     add?: { kind: 'plan' | 'suspense'; content: string; createdTime?: string; targetTime?: string }[];
     /** 了结:稳定 plan id(带 outcome/reason);裸字符串兼容旧数据 */

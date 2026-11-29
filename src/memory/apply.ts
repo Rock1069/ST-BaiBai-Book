@@ -9,6 +9,7 @@ import { readItemsTagText, writeItemLogTag, writeVarLogTag } from './timeTag';
 import { scheduleVectorIndex } from './vector';
 import { invalidateRecallCache } from './vector/cache';
 import { createEmptyMemory } from './types';
+import { applyInteractions, applyKnows, cleanInteractions, cleanKnows, diffuseRumors } from './knows';
 import { renameNpcReference } from './npcNetwork';
 import type { BaibaiMemory, CharacterMilestoneAdd, CharacterMilestoneUpdate, ItemDelta, ItemLogEntry, JsonValue, LeafExtra, LifeDetailAdd, LifeDetailUpdate, MemCharacterMilestone, MemLifeDetail, MemNpc, MemPlan, MemScene, MemSummary, NpcAffinity, NpcDelta, NpcPresence, PlanResolveItem, ProtagonistDelta, SceneDelta, SceneFocus, SceneOp, SceneReparent, StoredDelta, SummaryDelta, VarOp, VarTemplate, VarTier } from './types';
 
@@ -397,6 +398,11 @@ function cleanStoredDelta(raw: StoredDelta): StoredDelta {
     if (remove.length) npcs.remove = remove;
     if (Object.keys(npcs).length) out.npcs = npcs;
   }
+
+  const knows = cleanKnows(raw.knows);
+  if (knows.add?.length || knows.rumor?.length) out.knows = knows;
+  const interactions = cleanInteractions(raw.interactions);
+  if (interactions.length) out.interactions = interactions;
 
   if (isRecord(raw.plans)) {
     const plans: NonNullable<StoredDelta['plans']> = {};
@@ -1197,7 +1203,7 @@ export function finalizeVarOps(raw: unknown): VarOp[] {
   return out;
 }
 
-function applyStoredDeltaTo(mem: BaibaiMemory, d: StoredDelta, leaf: { id: string; createdAt: number; time: string }): void {
+function applyStoredDeltaTo(mem: BaibaiMemory, d: StoredDelta, leaf: { id: string; createdAt: number; time: string; floor?: number }): void {
   const t = leaf.createdAt;
   const logTime = leaf.time;
   const log = (kind: ItemLogEntry['kind'], name: string, from?: number, to?: number): void => {
@@ -1387,6 +1393,10 @@ function applyStoredDeltaTo(mem: BaibaiMemory, d: StoredDelta, leaf: { id: strin
     }
   }
 
+  // 知情账本与剧情外交互:在 npcs 更新之后套用,本层的所在地已是「当时」的值
+  applyKnows(mem, d.knows, leaf.floor ?? -1, logTime);
+  if (d.interactions?.length) applyInteractions(mem, d.interactions, leaf.floor ?? -1, logTime);
+
   // 计划 / 悬念
   if (d.plans) {
     (d.plans.add ?? []).forEach((add, addIdx) => {
@@ -1524,11 +1534,11 @@ function applyStoredDeltaTo(mem: BaibaiMemory, d: StoredDelta, leaf: { id: strin
 export function deriveMemory(
   chat: STMessage[] | null,
   upToExclusive?: number,
-): Pick<BaibaiMemory, 'state' | 'protagonist' | 'items' | 'plans' | 'scenes' | 'npcs' | 'itemLog' | 'lifeDetails' | 'characterMilestones' | 'vars'> {
+): Pick<BaibaiMemory, 'state' | 'protagonist' | 'items' | 'plans' | 'scenes' | 'npcs' | 'knows' | 'rumors' | 'interactions' | 'itemLog' | 'lifeDetails' | 'characterMilestones' | 'vars'> {
   const mem = createEmptyMemory();
   // 变量从三层合并模板起算(无 chat 也返回初始状态);seed 时展开模板里的 ST 宏({{user}} 等)
   mem.vars = expandVarMacros(mergeTemplates(memory.varTemplates));
-  if (!chat) return { state: mem.state, protagonist: mem.protagonist, items: mem.items, plans: mem.plans, scenes: mem.scenes, npcs: mem.npcs, itemLog: mem.itemLog, lifeDetails: mem.lifeDetails, characterMilestones: mem.characterMilestones, vars: mem.vars };
+  if (!chat) return { state: mem.state, protagonist: mem.protagonist, items: mem.items, plans: mem.plans, scenes: mem.scenes, npcs: mem.npcs, knows: mem.knows, rumors: mem.rumors, interactions: mem.interactions, itemLog: mem.itemLog, lifeDetails: mem.lifeDetails, characterMilestones: mem.characterMilestones, vars: mem.vars };
   const end = typeof upToExclusive === 'number' ? Math.min(upToExclusive, chat.length) : chat.length;
   for (let i = 0; i < end; i++) {
     if (chat[i]?.extra?.bbs_omit) continue; // 番外楼:不参与派生重放
@@ -1536,11 +1546,13 @@ export function deriveMemory(
     const leaf = getLeaf(chat[i])!;
     // 日志用「故事内时间」:结束时间优先(本段最后时刻),缺则起始,再缺旧 timeLabel,最后空串
     const time = optText(leaf.timeEnd) || optText(leaf.timeStart) || optText(leaf.timeLabel) || '';
-    applyStoredDeltaTo(mem, leaf.delta, { id: leaf.id, createdAt: leaf.createdAt, time });
+    applyStoredDeltaTo(mem, leaf.delta, { id: leaf.id, createdAt: leaf.createdAt, time, floor: i });
+    // 传闻按「此刻各人所在地」扩散:后来才到的人会在到达的那一层听说
+    diffuseRumors(mem, i, time);
   }
   // 只留最近若干条变动(注入/喂模型够用即可,省 token)
   if (mem.itemLog.length > ITEM_LOG_KEEP) mem.itemLog = mem.itemLog.slice(-ITEM_LOG_KEEP);
-  return { state: mem.state, protagonist: mem.protagonist, items: mem.items, plans: mem.plans, scenes: mem.scenes, npcs: mem.npcs, itemLog: mem.itemLog, lifeDetails: mem.lifeDetails, characterMilestones: mem.characterMilestones, vars: mem.vars };
+  return { state: mem.state, protagonist: mem.protagonist, items: mem.items, plans: mem.plans, scenes: mem.scenes, npcs: mem.npcs, knows: mem.knows, rumors: mem.rumors, interactions: mem.interactions, itemLog: mem.itemLog, lifeDetails: mem.lifeDetails, characterMilestones: mem.characterMilestones, vars: mem.vars };
 }
 
 /** 变动日志保留的最近条数(注入与喂摘要共用)。 */

@@ -16,6 +16,7 @@ import { getContext } from '@/st/context';
 import { buildSceneLocationIndex, classifyNpcPresence, findCurrentSceneId, getLeaf, itemReachableAtScene, leafValid } from './apply';
 import { fmtItems, fmtPlans, fmtResolvedPlans, renderVarsState, selectRecentResolvedPlans, MEMORY_BRIEFING_NOTE, MEMORY_BRIEFING_END } from './prompts';
 import { fmtLifeDetail } from './lifeDetails';
+import { formatKnows } from './knows';
 import { fmtNpcAffinity, fmtNpcTiesContext, NPC_AFFINITY_BRIEFING } from './npcRelations';
 import { memory } from './store';
 import { getWeatherBriefing } from '@/weather/store';
@@ -626,7 +627,15 @@ export function buildStateInjectionText(): string {
     const npcBlock = fmtNpcContext(memory.npcs, memory.scenes, here, locPath, memory.state.time, memory.characterMilestones);
     if (npcBlock) st.push(`NPC名册:\n${npcBlock}`);
   }
+  // 知情差异:只列在场角色各自知道的事,让正文知道谁该说、谁不该说。
+  const presentNames = memory.npcs
+    .filter(npc => classifyNpcPresence(npc, memory.scenes, here, locPath) === 'present')
+    .map(npc => npc.name);
+  const knowBlock = formatKnows(presentNames, memory.knows);
+  if (knowBlock) st.push(knowBlock);
+
   const openPlans = memory.plans
+
     .filter(p => p.status === 'open')
     .map(p => ({ kind: p.kind, content: p.content, createdTime: p.createdTime, targetTime: p.targetTime }));
   st.push(`未了结的计划/悬念:\n${fmtPlans(openPlans)}`);

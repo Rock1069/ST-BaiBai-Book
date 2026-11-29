@@ -11,6 +11,7 @@ import { prepareWeather } from '@/weather/store';
 import { refreshPlotMessageCards } from '@/plotMessageCards';
 import { buildPlotMessages, builtInPlotDirective, isPlotPromptMode, normalizePlotData, normalizePlotTurnPlan, plotEligible, plotInjection, PLOT_KEY, PLOT_PROMPT_KEY, shouldRunPlot, type PlotRecord, type PlotTurnPlan } from './model';
 import { ENCOUNTER_TUNING, autoCandidates, classifyScene, decideEncounter, formatEncounterBrief, lastSeenOf, npcCooldownLeft, npcProfile, pickEncounter, screenNpc } from './encounter';
+import { formatInteractionTraces } from '@/memory/knows';
 import { plotBeatCandidates, selectPlotHistory } from './architecture';
 import { DEM_STABS_DIRECTIVE, selectedDemStabsPlan } from './demStabs';
 import { activePlotTasks, currentPlotPreset, exportPlotPreset, extractTaskOutput, parsePlotPresets, plotPresetDirective, recalledDetails, renderPresetMessages, type PlotMaterials, type PlotPreset } from './presets';
@@ -364,6 +365,12 @@ export async function generatePlot(input = plot.data.draft, weatherPrepared = fa
         previous?.snapshot, npcNow ? { condition: npcNow.condition, outfit: npcNow.outfit } : undefined,
       )
       : '';
+    // 剧情外交互的余波:只给与在场者有关的最近几条,让推演把它们演成可见迹象。
+    const traceBrief = formatInteractionTraces(
+      [...inSceneNames, ...(encounterPick ? [encounterPick.label] : [])],
+      memory.interactions,
+    );
+    const plotBrief = [encounterBrief, traceBrief].filter(Boolean).join('\n\n');
     const world = settings.worldInfo
       ? await abortable(fetchPlotWorldInfo(ctx.chat, recent.map(r => r.i), ctx.name1, ctx.name2, input, settings), ctrl.signal)
       : '';
@@ -377,7 +384,7 @@ export async function generatePlot(input = plot.data.draft, weatherPrepared = fa
       const history = renderHistoryNodes(priorNodes);
       const indexed = historyNodes.slice(-120).map((node, i) => ({ code: `AM${String(i + 1).padStart(4, '0')}`, text: node.text.slice(0, 2200) }));
       const previousFiles = /\{\{file\}\}/i.test(plotPresetDirective(preset)) ? priorSubmittedFiles(ctx.chat) : '';
-      const materials: PlotMaterials = { input, recent: recentText, history, state, encounter, encounterBrief, realism: settings.realism, previousFiles, world, card: charCard, persona, indexed };
+      const materials: PlotMaterials = { input, recent: recentText, history, state, encounter, encounterBrief: plotBrief, realism: settings.realism, previousFiles, world, card: charCard, persona, indexed };
       let previous = '';
       const taskResults: string[] = [];
       const recalled: string[] = [];
@@ -399,7 +406,7 @@ export async function generatePlot(input = plot.data.draft, weatherPrepared = fa
       plot.phase = '正在推演…';
       const history = renderHistoryNodes(selectPlotHistory(priorNodes, input, memory.plans));
       const candidates = plotBeatCandidates(memory.plans, input, recentText);
-      const messages = buildPlotMessages(settings, input, recentText, history, state, [card, world].filter(Boolean).join('\n\n'), encounter, candidates, encounterBrief);
+      const messages = buildPlotMessages(settings, input, recentText, history, state, [card, world].filter(Boolean).join('\n\n'), encounter, candidates, plotBrief);
       raw = await request(messages);
     }
     if (!current()) return null;

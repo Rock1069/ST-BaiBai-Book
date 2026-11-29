@@ -70,6 +70,9 @@ export function recomputeDerived(): void {
   memory.plans.splice(0, memory.plans.length, ...d.plans);
   memory.scenes.splice(0, memory.scenes.length, ...d.scenes);
   memory.npcs.splice(0, memory.npcs.length, ...d.npcs);
+  memory.knows.splice(0, memory.knows.length, ...d.knows);
+  memory.rumors.splice(0, memory.rumors.length, ...d.rumors);
+  memory.interactions.splice(0, memory.interactions.length, ...d.interactions);
   memory.itemLog.splice(0, memory.itemLog.length, ...d.itemLog);
   memory.lifeDetails.splice(0, memory.lifeDetails.length, ...d.lifeDetails);
   memory.characterMilestones.splice(0, memory.characterMilestones.length, ...d.characterMilestones);
