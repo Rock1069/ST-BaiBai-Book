@@ -1,5 +1,5 @@
 import { apiSettings, onSettingsReady } from '@/api/settings';
-import { reactive, ref, watch } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 
 /**
  * 弹窗 Teleport 宿主:由 App.vue 挂在 .bbs-root 的直接子级(在 .bbs-body 滚动容器之外)。
@@ -17,8 +17,11 @@ export type NavPosition = 'top' | 'bottom' | 'auto';
  *   1) theme.css 里加一套 .bbs-root[data-theme='xxx'] 变量;
  *   2) 这里给 ThemeName 加上 'xxx',并往 THEMES 注册表加一条。
  * 设置页与题首切换按钮都从 THEMES 自动读取,无需再改别处。
+ * 'auto' 不是独立配色:它在渲染时落到 day / night,故不需要在 theme.css 里定义。
  */
-export type ThemeName = 'day' | 'night' | 'pastel' | 'green' | 'st';
+export type ThemeName = 'auto' | 'day' | 'night' | 'pastel' | 'green' | 'st';
+/** data-theme 真正能用的配色(不含 auto)。 */
+export type RenderedTheme = Exclude<ThemeName, 'auto'>;
 
 export interface ThemeDef {
   value: ThemeName;
@@ -28,6 +31,7 @@ export interface ThemeDef {
 }
 
 export const THEMES: ThemeDef[] = [
+  { value: 'auto', label: '跟随系统', icon: 'refresh' },
   { value: 'day', label: '日间', icon: 'sun' },
   { value: 'night', label: '夜间', icon: 'moon' },
   { value: 'pastel', label: '粉彩', icon: 'sparkles' },
@@ -192,3 +196,22 @@ export function cycleTheme() {
   const i = THEMES.findIndex(t => t.value === ui.theme);
   ui.theme = THEMES[(i + 1) % THEMES.length].value;
 }
+
+/**
+ * 系统亮暗偏好。matchMedia 的变化 Vue 不会自动追踪,用 ref 桥接
+ * (与 App.vue 的窄屏判定同一套写法)。非浏览器环境(单测跑在 node)取不到 matchMedia 时按浅色处理。
+ */
+const systemDarkQuery = typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+  ? window.matchMedia('(prefers-color-scheme: dark)')
+  : null;
+const systemDark = ref(systemDarkQuery?.matches ?? false);
+systemDarkQuery?.addEventListener('change', (event) => { systemDark.value = event.matches; });
+
+/**
+ * 实际渲染用的配色。data-theme 必须绑这个而不是 ui.theme ——
+ * 'auto' 没有对应变量表,直接绑上去会得到一个没有 --bbs-* 的空主题。
+ */
+export const resolvedTheme = computed<RenderedTheme>(() => {
+  if (ui.theme === 'auto') return systemDark.value ? 'night' : 'day';
+  return ui.theme;
+});

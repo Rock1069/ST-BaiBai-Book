@@ -4,7 +4,7 @@ import NavBar from '@/components/NavBar.vue';
 import FloatingOrb from '@/components/FloatingOrb.vue';
 import PlotFloatingStatus from '@/components/PlotFloatingStatus.vue';
 import { getPage } from '@/pages/registry';
-import { closeBook, cycleTheme, lastOpenedAt, modalHost, THEMES, ui } from '@/state/ui';
+import { closeBook, cycleTheme, lastOpenedAt, modalHost, resolvedTheme, THEMES, ui } from '@/state/ui';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 
 // 题首主题按钮:显示「下一个」主题的图标与名,点击即切换到它
@@ -85,7 +85,7 @@ const windowStyle = computed(() => {
 </script>
 
 <template>
-  <div class="bbs-root" :data-theme="ui.theme">
+  <div class="bbs-root" :data-theme="resolvedTheme">
     <!-- 弹窗 Teleport 宿主:.bbs-root 直接子级,在 .bbs-body 滚动容器之外。
          各页弹窗 Teleport 到此,避开 iOS「可滚动祖先内 fixed 后代定位错乱」(详见 state/ui.ts)。 -->
     <div ref="modalHost"></div>

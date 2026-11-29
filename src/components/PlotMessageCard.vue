@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import PlotPresentation from '@/components/PlotPresentation.vue';
 import { normalizePlotTurnPlan } from '@/plot/model';
 import { getContext } from '@/st/context';
-import { ui } from '@/state/ui';
+import { resolvedTheme } from '@/state/ui';
 
 const props = defineProps<{ floor: number; sig: { tick: number } }>();
 const plan = computed(() => {
@@ -14,7 +14,7 @@ const plan = computed(() => {
 </script>
 
 <template>
-  <div v-if="plan" class="bbs-root bbs-plot-message" :data-theme="ui.theme">
+  <div v-if="plan" class="bbs-root bbs-plot-message" :data-theme="resolvedTheme">
     <PlotPresentation :text="plan.text" :floor="floor" :source="plan.source" />
   </div>
 </template>

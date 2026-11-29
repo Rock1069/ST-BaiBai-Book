@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>剧情推演卡片 · 简化预览</title>
+<style>
+  /* 与 src/styles/theme.css 同源的两套主题变量 */
+  .theme-light {
+    --bbs-bg: oklch(0.97 0.004 90);
+    --bbs-surface: oklch(1 0 0);
+    --bbs-surface-2: oklch(0.945 0.006 90);
+    --bbs-ink: oklch(0.252 0.056 264);
+    --bbs-ink-soft: oklch(0.46 0.04 264);
+    --bbs-ink-muted: oklch(0.62 0.03 264);
+    --bbs-accent: oklch(0.57 0.13 62);
+    --bbs-accent-soft: oklch(0.57 0.13 62 / 0.12);
+    --bbs-line: oklch(0.91 0.005 90);
+    --bbs-line-strong: oklch(0.87 0.006 90);
+    --bbs-radius: 10px;
+  }
+  .theme-dark {
+    --bbs-bg: #37353E;
+    --bbs-surface: #44444E;
+    --bbs-surface-2: #4E4D58;
+    --bbs-ink: #D3DAD9;
+    --bbs-ink-soft: #B0B5B4;
+    --bbs-ink-muted: #8E9392;
+    --bbs-accent: #76ABAE;
+    --bbs-accent-soft: #76ABAE26;
+    --bbs-line: #53525D;
+    --bbs-line-strong: #686774;
+    --bbs-radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  html, body { max-width: 100%; overflow-x: hidden; }
+  body { margin: 0; padding: 18px; background: #8e8e8e; color: #fff; font-family: 'Microsoft YaHei', system-ui, sans-serif; }
+  .page { display: grid; gap: 18px; width: 100%; max-width: 720px; margin: 0 auto; }
+  .theme-block { display: grid; gap: 12px; padding: 14px; border-radius: 12px; background: var(--bbs-bg); }
+  .theme-label { color: var(--bbs-ink-muted); font-size: 11px; letter-spacing: .08em; }
+  .caption { color: #fff; font-size: 11px; opacity: .85; margin: 2px 0 0; }
+
+  /* ==== 以下与 PlotPresentation.vue 的 scoped 样式一致 ==== */
+  .plot-card { width: 100%; min-width: 0; overflow: hidden; border: 1px solid var(--bbs-line); border-radius: var(--bbs-radius); background: var(--bbs-surface); color: var(--bbs-ink); }
+  .plot-card-head { display: flex; align-items: flex-start; gap: 9px; padding: 10px 12px; cursor: pointer; list-style: none; }
+  .plot-card-head::-webkit-details-marker { display: none; }
+  .plot-card-bar { flex: 0 0 auto; width: 3px; align-self: stretch; border-radius: 2px; background: var(--bbs-accent); opacity: .5; }
+  .plot-card-main { display: grid; gap: 2px; flex: 1; min-width: 0; }
+  .plot-card-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+  .plot-card-top strong { flex: 0 0 auto; font-size: 12.5px; font-weight: 600; }
+  .plot-card-when { overflow: hidden; min-width: 0; color: var(--bbs-ink-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+  .plot-card-preview { overflow: hidden; min-width: 0; color: var(--bbs-ink-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+  .plot-card-tail { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; padding-top: 1px; color: var(--bbs-ink-muted); font-size: 10px; }
+  .plot-card-caret { width: 6px; height: 6px; margin-left: 2px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(45deg); transition: transform .18s ease; }
+  .plot-card[open] .plot-card-caret { transform: rotate(-135deg); }
+  .plot-card-body { display: grid; gap: 12px; min-width: 0; padding: 2px 12px 12px; }
+  .plot-card-note { margin: 0; color: var(--bbs-ink-muted); font-size: 10.5px; }
+  .plot-card-facts { display: flex; flex-wrap: wrap; gap: 3px 14px; min-width: 0; margin: 0; color: var(--bbs-ink-soft); font-size: 11px; overflow-wrap: anywhere; }
+  .plot-card-facts span { min-width: 0; }
+  .plot-card-facts em { margin-right: 5px; color: var(--bbs-ink-muted); font-style: normal; }
+  .plot-card-sections { display: grid; gap: 10px; }
+  .plot-card-sec h4 { margin: 0 0 3px; color: var(--bbs-ink-soft); font-size: 11.5px; font-weight: 600; }
+  .plot-card-sec p { margin: 0; color: var(--bbs-ink); font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; white-space: pre-wrap; }
+  .plot-card-sec.is-focus { margin-left: -1px; padding-left: 9px; border-left: 2px solid var(--bbs-accent); }
+  .plot-card-sec.is-focus h4 { color: var(--bbs-accent); }
+
+  /* 跟随系统：变量在浅色/深色之间自动切，实际插件里由 ui.resolvedTheme 决定 data-theme */
+  .theme-auto {
+    --bbs-bg: oklch(0.97 0.004 90);
+    --bbs-surface: oklch(1 0 0);
+    --bbs-surface-2: oklch(0.945 0.006 90);
+    --bbs-ink: oklch(0.252 0.056 264);
+    --bbs-ink-soft: oklch(0.46 0.04 264);
+    --bbs-ink-muted: oklch(0.62 0.03 264);
+    --bbs-accent: oklch(0.57 0.13 62);
+    --bbs-line: oklch(0.91 0.005 90);
+    --bbs-radius: 10px;
+  }
+  @media (prefers-color-scheme: dark) {
+    .theme-auto {
+      --bbs-bg: #37353E;
+      --bbs-surface: #44444E;
+      --bbs-surface-2: #4E4D58;
+      --bbs-ink: #D3DAD9;
+      --bbs-ink-soft: #B0B5B4;
+      --bbs-ink-muted: #8E9392;
+      --bbs-accent: #76ABAE;
+      --bbs-line: #53525D;
+    }
+  }
+
+  /* 窄屏模拟：用 body.narrow 在宽窗口里把内容压到手机宽度，截图才不会被窗口边缘吃掉 */
+  .narrow .page { max-width: 390px; }
+  .narrow .plot-card-head { gap: 8px; padding: 9px 10px; }
+  .narrow .plot-card-body { padding: 2px 10px 10px; }
+  @media (max-width: 520px) {
+    body { padding: 12px; }
+    .theme-block { padding: 10px; }
+    .plot-card-head { gap: 8px; padding: 9px 10px; }
+    .plot-card-body { padding: 2px 10px 10px; }
+  }
+</style>
+</head>
+<body>
+<script>if (location.search.includes('narrow')) document.body.classList.add('narrow');</script>
+<div class="page">
+
+  <!-- 跟随系统：不写死配色，由 prefers-color-scheme 决定 -->
+  <div class="theme-block theme-auto">
+    <span class="theme-label">跟随系统 · <span id="auto-label">检测系统偏好…</span></span>
+    <details class="plot-card">
+      <summary class="plot-card-head">
+        <span class="plot-card-bar"></span>
+        <span class="plot-card-main">
+          <span class="plot-card-top"><strong>剧情推演</strong><span class="plot-card-when">第三日 · 14:00</span></span>
+          <span class="plot-card-preview">系统换到深色时，这张卡会自动变暗，不需要手动切主题。</span>
+        </span>
+        <span class="plot-card-tail"><span>#130</span><span>自动</span><span class="plot-card-caret"></span></span>
+      </summary>
+    </details>
+  </div>
+
+  <!-- 亮色主题 -->
+  <div class="theme-block theme-light">
+    <span class="theme-label">亮色主题 · 收起态</span>
+    <details class="plot-card">
+      <summary class="plot-card-head">
+        <span class="plot-card-bar"></span>
+        <span class="plot-card-main">
+          <span class="plot-card-top"><strong>剧情推演</strong><span class="plot-card-when">第三日 · 14:00</span></span>
+          <span class="plot-card-preview">她把手搭在门把上停住，先回头看了一眼柜台后面的掌柜。</span>
+        </span>
+        <span class="plot-card-tail"><span>#128</span><span>自动</span><span class="plot-card-caret"></span></span>
+      </summary>
+    </details>
+
+    <span class="theme-label">亮色主题 · 展开（内置三 DEM × Stab’s）</span>
+    <details class="plot-card" open>
+      <summary class="plot-card-head">
+        <span class="plot-card-bar"></span>
+        <span class="plot-card-main">
+          <span class="plot-card-top"><strong>剧情推演</strong><span class="plot-card-when">第三日 · 14:00</span></span>
+          <span class="plot-card-preview">她把手搭在门把上停住，先回头看了一眼柜台后面的掌柜。</span>
+        </span>
+        <span class="plot-card-tail"><span>#128</span><span>自动</span><span class="plot-card-caret"></span></span>
+      </summary>
+      <div class="plot-card-body">
+        <p class="plot-card-note">正文生成前的推演建议，尚未发生。</p>
+        <p class="plot-card-facts">
+          <span><em>场景</em>归雁客栈二楼雅间</span>
+          <span><em>天气</em>阴，檐下滴水</span>
+          <span><em>在场</em>陆家豪、艾琳</span>
+        </p>
+        <div class="plot-card-sections">
+          <section class="plot-card-sec is-scene">
+            <h4>场景规划</h4>
+            <p>起点时间：第三日 14:00
+本轮耗时：约 25 分钟
+结束时间：14:25
+地点：归雁客栈二楼雅间
+在场：陆家豪、艾琳
+离场：掌柜在楼下核账，暂不上楼
+节奏：缓慢推进，换幕方式：不换幕</p>
+          </section>
+          <section class="plot-card-sec is-plain">
+            <h4>已发生的依据</h4>
+            <p>艾琳在楼下问过掌柜要房契，被推说账本不在手边。
+陆家豪答应陪她上楼取钥匙，尚未动身。</p>
+          </section>
+          <section class="plot-card-sec is-plain">
+            <h4>候选路线</h4>
+            <p>A 可执行：艾琳先开口拖延，让掌柜自己露出破绽 → 掌柜含糊其辞 → 艾琳确认他在撒谎
+B 可执行：陆家豪直接要求见东家 → 掌柜推拒 → 楼道里传来脚步声
+C 暂缓（需掌柜离开柜台）：艾琳绕到柜台后翻账本
+D 暂缓（需入夜）：掌柜换班，两人尾随其后</p>
+          </section>
+          <section class="plot-card-sec is-focus">
+            <h4>选定情节点</h4>
+            <p>A：艾琳用“账本不在手边”这句话反将一军，逼掌柜当场改口。</p>
+          </section>
+          <section class="plot-card-sec is-focus">
+            <h4>下一段行动</h4>
+            <p>1. 艾琳松开门把，转回身靠着栏杆。
+2. 她把“账本不在手边”原话复述一遍，语气很轻。
+3. 掌柜擦手的动作停了半拍，抬眼看向通往二楼的楼梯。
+4. 停在掌柜开口之前，把回应权交回玩家。</p>
+          </section>
+          <section class="plot-card-sec is-track">
+            <h4>角色认知边界</h4>
+            <p>艾琳：确知房契在城西当铺（亲见当票）。
+掌柜：只知道二人来问房契，不知当票存在。
+陆家豪：知道当票，但没说过具体位置。</p>
+          </section>
+          <section class="plot-card-sec is-story">
+            <h4>剧情线索</h4>
+            <p>主线｜房契下落 —— 正文已确立且未解决，到期窗口：立即
+伏笔｜掌柜袖口的当铺印记 —— 已确立伏笔，到期窗口：下几轮内</p>
+          </section>
+          <section class="plot-card-sec is-plain">
+            <h4>连续性约束</h4>
+            <p>时间停在未时之内，不得跨夜。
+掌柜不得知道当票内容。
+不替玩家决定是否上楼。</p>
+          </section>
+        </div>
+      </div>
+    </details>
+  </div>
+
+  <!-- 暗色主题 -->
+  <div class="theme-block theme-dark">
+    <span class="theme-label">暗色主题 · 展开（内置二 角色因果）</span>
+    <details class="plot-card" open>
+      <summary class="plot-card-head">
+        <span class="plot-card-bar"></span>
+        <span class="plot-card-main">
+          <span class="plot-card-top"><strong>剧情推演</strong><span class="plot-card-when">雨夜 · 22:40</span></span>
+          <span class="plot-card-preview">他把伞收起来靠在门边，水滴顺着伞骨落到青砖上。</span>
+        </span>
+        <span class="plot-card-tail"><span>#64</span><span>手动</span><span class="plot-card-caret"></span></span>
+      </summary>
+      <div class="plot-card-body">
+        <p class="plot-card-note">正文生成前的推演建议，尚未发生。</p>
+        <div class="plot-card-sections">
+          <section class="plot-card-sec is-plain">
+            <h4>已发生的依据</h4>
+            <p>他冒雨赶到药铺时已过亥时，门板只剩一条缝。
+伙计先前说过“过了亥时不接外客”。</p>
+          </section>
+          <section class="plot-card-sec is-focus">
+            <h4>选定情节点</h4>
+            <p>伙计没有立刻拒绝，而是先看他手里的伞——伞是东家的。</p>
+          </section>
+          <section class="plot-card-sec is-focus">
+            <h4>下一段行动</h4>
+            <p>伙计侧身让出半扇门，视线仍停在那把伞上。
+他没问来意，只说了一句“东家在里头”。
+停在门内灯影可及之处，不等玩家回答。</p>
+          </section>
+          <section class="plot-card-sec is-plain">
+            <h4>连续性约束</h4>
+            <p>雨未停，门外积水到脚踝。
+伙计不知他此行的真正目的。</p>
+          </section>
+        </div>
+      </div>
+    </details>
+  </div>
+
+  <p class="caption">简化点：删掉配色切换、发光圆球、✦✧ 装饰、英文小标与双层折叠；段落改为平铺小节，只用左侧竖线标记重点段。</p>
+</div>
+<script>
+  // 只为预览页自证：真插件里由 state/ui.ts 的 resolvedTheme 把 auto 落到 day / night。
+  const mq = matchMedia('(prefers-color-scheme: dark)');
+  const label = document.getElementById('auto-label');
+  const apply = () => { label.textContent = mq.matches ? '系统深色 → 夜间配色' : '系统浅色 → 日间配色'; };
+  apply();
+  mq.addEventListener('change', apply);
+</script>
+</body>
+</html>

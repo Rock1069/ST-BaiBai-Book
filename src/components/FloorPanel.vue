@@ -24,7 +24,7 @@ import { toast } from '@/st/toast';
 import { getLeaf, leafValid, deleteLeafAt, editLeafFull, planContentById, describeVarOp } from '@/memory/apply';
 import { engineState, floorBackfillState, regenerateFloor, setFloorOmit, summarizeFloor } from '@/memory/engine';
 import { derivedMeta } from '@/memory/store';
-import { ui } from '@/state/ui';
+import { resolvedTheme, ui } from '@/state/ui';
 import type { LeafExtra, StoredDelta, ItemDelta, NpcDelta, VarOp, JsonValue } from '@/memory/types';
 
 const props = defineProps<{ floor: number; sig: { tick: number } }>();
@@ -665,7 +665,7 @@ const groups = computed(() => [
 </script>
 
 <template>
-  <div class="bbs-root bbs-fp" :data-theme="ui.theme">
+  <div class="bbs-root bbs-fp" :data-theme="resolvedTheme">
     <article class="bbs-summary-card bbs-fp-card" :class="{ 'is-omit': omit, 'is-expanded': expanded }">
       <!-- 卡片头 = 锚点:两行。首行「楼号 + 时间」,次行摘要预览 -->
       <header class="bbs-fp-head" @click="expanded = !expanded">

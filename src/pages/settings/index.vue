@@ -24,7 +24,7 @@ import { checkForUpdate, performUpdate, updateState } from '@/memory/update';
 import { recallDebug } from '@/memory/vector/debug';
 import { computeCarryoverPlan, createNewChatWithCarryover, type CarryoverPlan } from '@/memory/carryover';
 import { computeMigrationPlan, runHoraeMigration, type MigrationPlan } from '@/memory/migrate';
-import { ui, THEMES, ORB_SHAPES, type NavPosition } from '@/state/ui';
+import { ui, resolvedTheme, THEMES, ORB_SHAPES, type NavPosition } from '@/state/ui';
 import { uploadOrbImage } from '@/st/upload';
 import { toast } from '@/st/toast';
 import { versionedAssetUrl } from '@/version';
@@ -789,6 +789,7 @@ function exportPublicApiDocument() {
               {{ t.label }}
             </button>
           </div>
+          <p v-if="ui.theme === 'auto'" class="bbs-field-hint">现在按系统偏好显示{{ resolvedTheme === 'night' ? '夜间' : '日间' }}配色；系统切换亮暗时会立刻跟着变，不用手动改。</p>
         </div>
 
         <div class="bbs-field">
