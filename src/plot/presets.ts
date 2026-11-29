@@ -27,6 +27,8 @@ export interface PlotPreset {
 export interface PlotMaterials {
   input: string; recent: string; history: string; state: string;
   encounter?: string;
+  /** 偶遇的时间依据(初次照面或久别重逢),作为独立 system 提示交给推演。 */
+  encounterBrief?: string;
   realism?: boolean;
   previousFiles?: string;
   world: string; card: string; persona: string;
@@ -236,7 +238,8 @@ export function renderPresetMessages(task: PlotTask, materials: PlotMaterials, p
     messages.push({ role: 'system', content: `【柏宝书当前状态｜已发生事实】\n${materials.state}` });
   }
   if (materials.previousFiles) messages.push({ role: 'system', content: `【先前已提交给正文的推演人物档案｜一致性线索，非已发生事实】\n${materials.previousFiles}\n这些档案来自旧推演。先核对正文与摘要：已被正文落实的性格设定应保持一致；未落实或与正文冲突的内容不得当作既成事实。` });
-  if (materials.encounter) messages.push({ role: 'system', content: `${ENCOUNTER_GUIDANCE}\n\n【本轮随机抽中的邂逅候选】\n${materials.encounter.slice(0, 12000)}` });
+  if (materials.encounter) messages.push({ role: 'system', content: `${ENCOUNTER_GUIDANCE}\n\n【本轮偶遇候选】\n${materials.encounter.slice(0, 12000)}` });
+  if (materials.encounterBrief) messages.push({ role: 'system', content: materials.encounterBrief });
   if (previous && !task.promptGroup?.some(s => /\$PREVIOUS\b/i.test(s.content))) {
     messages.push({ role: 'user', content: `【上一阶段结果】\n${previous.slice(0, 32000)}` });
   }

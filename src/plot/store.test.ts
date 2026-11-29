@@ -12,7 +12,8 @@ import { REALISM_GUIDANCE } from './realism';
 
 vi.mock('@/memory/engine', () => ({ currentSummaryPromise: () => null, fetchCharCard: () => '角色设定', fetchUserPersona: () => '', fetchWorldInfo: async () => '', fetchPlotWorldInfo: async () => '' }));
 vi.mock('@/memory/inject', () => ({ buildStateInjectionText: () => '当前状态', renderHistoryNodes: () => '历史', selectHistoryNodesBefore: () => [] }));
-vi.mock('@/memory/store', () => ({ memory: { summaries: [] } }));
+// 偶遇决策要读在场人物与故事时间,夹具里补齐这两个字段。
+vi.mock('@/memory/store', () => ({ memory: { summaries: [], npcs: [], plans: [], state: { time: '', sceneFocus: null } } }));
 
 const msg = (mes = '正文', user = false): STMessage => ({ name: '角色', mes, is_user: user, is_system: false });
 let ctx: STContext;

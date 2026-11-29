@@ -10,6 +10,7 @@ import { cleanBody, stripThinkBlocks } from '@/memory/timeTag';
 import { prepareWeather } from '@/weather/store';
 import { refreshPlotMessageCards } from '@/plotMessageCards';
 import { buildPlotMessages, builtInPlotDirective, isPlotPromptMode, normalizePlotData, normalizePlotTurnPlan, plotEligible, plotInjection, PLOT_KEY, PLOT_PROMPT_KEY, shouldRunPlot, type PlotRecord, type PlotTurnPlan } from './model';
+import { ENCOUNTER_TUNING, classifyScene, decideEncounter, formatEncounterBrief, lastSeenOf, npcCooldownLeft, pickEncounter, screenNpc } from './encounter';
 import { plotBeatCandidates, selectPlotHistory } from './architecture';
 import { DEM_STABS_DIRECTIVE, selectedDemStabsPlan } from './demStabs';
 import { activePlotTasks, currentPlotPreset, exportPlotPreset, extractTaskOutput, parsePlotPresets, plotPresetDirective, recalledDetails, renderPresetMessages, type PlotMaterials, type PlotPreset } from './presets';
@@ -308,15 +309,53 @@ export async function generatePlot(input = plot.data.draft, weatherPrepared = fa
     const charCard = fetchCharCard();
     const persona = fetchUserPersona();
     const card = [charCard, persona].filter(Boolean).join('\n\n');
-    const pickedEncounter = settings.encounterEntries.length
-      ? settings.encounterEntries[Math.floor(Math.random() * settings.encounterEntries.length)]
-      : undefined;
-    const [world, encounter] = await Promise.all([
-      settings.worldInfo ? abortable(fetchPlotWorldInfo(ctx.chat, recent.map(r => r.i), ctx.name1, ctx.name2, input, settings), ctrl.signal) : Promise.resolve(''),
-      pickedEncounter ? abortable(fetchEncounterProfile(pickedEncounter.world, pickedEncounter.uid), ctrl.signal) : Promise.resolve(''),
-    ]);
-    if (!current()) return null;
     const recentText = recent.map(({ m }) => `${m.name}: ${cleanBody(m.mes)}`).join('\n\n');
+    // 偶遇决策：频率冷却、场景分类与门禁都是本地计算,不额外发请求。
+    const inSceneNames = (memory.state.sceneFocus?.participants ?? []).filter((name): name is string => !!name?.trim());
+    const scene = classifyScene(recentText, input, inSceneNames.length);
+    const sceneAllowed = !settings.encounterSceneGuard || scene.mode === 'open';
+    const due = decideEncounter({
+      frequency: settings.encounterFrequency, command: settings.encounterCommand,
+      log: plot.data.encounterLog, floor: ctx.chat.length,
+      salt: memory.state.time || String(memory.npcs.length), scene,
+    });
+    const tuning = settings.encounterFrequency === 'off' ? null : ENCOUNTER_TUNING[settings.encounterFrequency];
+    let encounterPick: { world: string; uid: string; key: string; label: string; profile: string } | undefined;
+    if (settings.encounterEntries.length && due.due) {
+      const pool = settings.encounterEntries.map(ref => ({ world: ref.world, uid: ref.uid, key: `${ref.world}/${ref.uid}` }));
+      const tried = new Set<string>();
+      for (let attempt = 0; attempt < 4; attempt++) {
+        if (!current()) break;
+        const candidate = pickEncounter(pool.filter(item => !tried.has(item.key)), plot.data.encounterLog);
+        if (!candidate) break;
+        tried.add(candidate.key);
+        if (tuning && npcCooldownLeft(plot.data.encounterLog, candidate.key, ctx.chat.length, tuning) > 0) continue;
+        const profile = await abortable(fetchEncounterProfile(candidate.world, candidate.uid), ctrl.signal);
+        const label = profile.match(/^【([^｜]+)｜/)?.[1]?.trim() || candidate.uid;
+        // 已经在场的人不需要再"偶遇"一次。
+        if (inSceneNames.some(name => name === label || (label.length > 1 && name.includes(label)))) continue;
+        const npc = memory.npcs.find(item => item.name === label || (label.length > 1 && item.name.includes(label)));
+        if (!sceneAllowed) {
+          const verdict = npc ? screenNpc(scene, npc, inSceneNames) : { eligible: false, reason: '', tag: '' };
+          if (!verdict.eligible) continue;
+        }
+        encounterPick = { ...candidate, label, profile };
+        break;
+      }
+    }
+    const encounter = encounterPick?.profile ?? '';
+    const known = encounterPick ? lastSeenOf(ctx.chat, encounterPick.label) : null;
+    const previous = encounterPick ? [...plot.data.encounterLog].reverse().find(item => item.key === encounterPick!.key) : undefined;
+    const npcNow = encounterPick ? memory.npcs.find(item => item.name === encounterPick!.label) : undefined;
+    const encounterBrief = encounterPick
+      ? formatEncounterBrief(
+        encounterPick.label, known, ctx.chat.length, memory.state.time,
+        previous?.snapshot, npcNow ? { condition: npcNow.condition, outfit: npcNow.outfit } : undefined,
+      )
+      : '';
+    const world = settings.worldInfo
+      ? await abortable(fetchPlotWorldInfo(ctx.chat, recent.map(r => r.i), ctx.name1, ctx.name2, input, settings), ctrl.signal)
+      : '';
     const preset = settings.presetName ? plotPresets.items.find(p => p.name === settings.presetName) : undefined;
     if (settings.presetName && !preset) throw new Error('所选剧情推进预设已删除，请重新选择');
     const request = (messages: Parameters<typeof requestViaMainApi>[0]) =>
@@ -327,7 +366,7 @@ export async function generatePlot(input = plot.data.draft, weatherPrepared = fa
       const history = renderHistoryNodes(priorNodes);
       const indexed = historyNodes.slice(-120).map((node, i) => ({ code: `AM${String(i + 1).padStart(4, '0')}`, text: node.text.slice(0, 2200) }));
       const previousFiles = /\{\{file\}\}/i.test(plotPresetDirective(preset)) ? priorSubmittedFiles(ctx.chat) : '';
-      const materials: PlotMaterials = { input, recent: recentText, history, state, encounter, realism: settings.realism, previousFiles, world, card: charCard, persona, indexed };
+      const materials: PlotMaterials = { input, recent: recentText, history, state, encounter, encounterBrief, realism: settings.realism, previousFiles, world, card: charCard, persona, indexed };
       let previous = '';
       const taskResults: string[] = [];
       const recalled: string[] = [];
@@ -349,7 +388,7 @@ export async function generatePlot(input = plot.data.draft, weatherPrepared = fa
       plot.phase = '正在推演…';
       const history = renderHistoryNodes(selectPlotHistory(priorNodes, input, memory.plans));
       const candidates = plotBeatCandidates(memory.plans, input, recentText);
-      const messages = buildPlotMessages(settings, input, recentText, history, state, [card, world].filter(Boolean).join('\n\n'), encounter, candidates);
+      const messages = buildPlotMessages(settings, input, recentText, history, state, [card, world].filter(Boolean).join('\n\n'), encounter, candidates, encounterBrief);
       raw = await request(messages);
     }
     if (!current()) return null;
@@ -360,6 +399,15 @@ export async function generatePlot(input = plot.data.draft, weatherPrepared = fa
     plot.result = text;
     plot.data.history.unshift({ text, input, createdAt: Date.now(), directive });
     plot.data.history.splice(10);
+    // 本轮已消费完:一次性指令复位,并把这次偶遇记进冷却账。
+    plot.data.settings.encounterCommand = 'auto';
+    if (encounterPick) {
+      plot.data.encounterLog = [...plot.data.encounterLog, {
+        floor: ctx.chat.length, time: memory.state.time || '', key: encounterPick.key, label: encounterPick.label,
+        // 记下当时的即时状态,下次重逢才有可对比的变化。
+        snapshot: npcNow ? { condition: npcNow.condition, outfit: npcNow.outfit } : undefined,
+      }].slice(-10);
+    }
     return text;
   } catch (e) {
     if (run === revision && origin === chatScope()) plot.error = ctrl.signal.aborted ? '剧情推演已取消或超时，可重试' : e instanceof Error ? e.message : String(e);

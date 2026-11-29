@@ -4,7 +4,8 @@ import BbsSelect from '@/components/BbsSelect.vue';
 import Icon from '@/components/Icon.vue';
 import PlotPresentation from '@/components/PlotPresentation.vue';
 import { apiSettings } from '@/api/settings';
-import { extractPlotSection, isPlotPromptMode, plotEligible, plotSystemPrompt } from '@/plot/model';
+import { extractPlotSection, isEncounterFrequency, isPlotPromptMode, plotEligible, plotSystemPrompt } from '@/plot/model';
+import { ENCOUNTER_TUNING } from '@/plot/encounter';
 import { plotPresetCompatibility } from '@/plot/presets';
 import { listPlotBeatOptions } from '@/plot/architecture';
 import WorldbookPanel from './WorldbookPanel.vue';
@@ -41,6 +42,21 @@ const activePrompt = computed(() => plotSystemPrompt(plot.data.settings));
 function selectPromptMode(value: string) {
   if (isPlotPromptMode(value)) plot.data.settings.promptMode = value;
 }
+/** 频率档位：文案直接读调度参数，改数值不用改界面。 */
+const frequencyOptions = [
+  { value: 'off', label: '关闭 · 只靠手动指定' },
+  { value: 'low', label: `低 · 约 ${ENCOUNTER_TUNING.low.globalMinFloors}–${ENCOUNTER_TUNING.low.globalMaxFloors} 楼一次` },
+  { value: 'mid', label: `中 · 约 ${ENCOUNTER_TUNING.mid.globalMinFloors}–${ENCOUNTER_TUNING.mid.globalMaxFloors} 楼一次` },
+  { value: 'high', label: `高 · 约 ${ENCOUNTER_TUNING.high.globalMinFloors}–${ENCOUNTER_TUNING.high.globalMaxFloors} 楼一次` },
+];
+function selectFrequency(value: string) {
+  if (isEncounterFrequency(value)) plot.data.settings.encounterFrequency = value;
+}
+/** 一次性指令：再点一次取消，回到自动。 */
+function toggleEncounterCommand(command: 'force' | 'skip') {
+  plot.data.settings.encounterCommand = plot.data.settings.encounterCommand === command ? 'auto' : command;
+}
+const lastEncounter = computed(() => plot.data.encounterLog[plot.data.encounterLog.length - 1] ?? null);
 const promptDescription = computed(() => ({
   classic: '自然衔接：沿用原版内置提示词，优先顺接当前场景。',
   causal: '角色因果：核对行动触发、角色目标与已知信息，再安排一个有即时后果的情节点。',
@@ -94,7 +110,7 @@ function setEncounter(world: string, uid: string, checked: boolean) {
   const selected = plot.data.settings.encounterEntries;
   const index = selected.findIndex(ref => ref.world === world && ref.uid === uid);
   if (checked && index < 0) {
-    if (selected.length >= 50) { toast('邂逅候选最多选择 50 个', 'warning'); return; }
+    if (selected.length >= 50) { toast('偶遇候选最多选择 50 个', 'warning'); return; }
     selected.push({ world, uid });
   } else if (!checked && index >= 0) selected.splice(index, 1);
 }
@@ -229,9 +245,25 @@ function appendDraft() {
         <label>近期正文条数<input v-model.number="plot.data.settings.contextCount" type="number" min="1" max="30" /></label>
       </div>
       <details class="encounter-panel">
-        <summary>邂逅候选（{{ plot.data.settings.encounterEntries.length }}）</summary>
-        <p class="hint">从世界书中选择女性角色。每次推演会随机抽取一位，把她的设定交给模型参考；模型会结合当前剧情安排自然相遇，场景不合适时可以延后。</p>
-        <div v-if="selectedEncounterEntries.length" class="encounter-selected" aria-label="已选择的邂逅候选">
+        <summary>偶遇系统（{{ plot.data.settings.encounterEntries.length }} 位候选）</summary>
+        <p class="hint">从世界书里挑出可能在路上碰到的人。每轮最多来一位：先按频率掷冷却，再看当前场景该不该放人，最后按「上次同场」算出这是初次照面还是久别重逢。整条链只读本地正文与记忆，不发额外请求。</p>
+        <div class="encounter-controls">
+          <div>
+            <span class="label">频率</span>
+            <BbsSelect :model-value="plot.data.settings.encounterFrequency" :options="frequencyOptions" aria-label="偶遇频率" @update:model-value="selectFrequency" />
+          </div>
+          <label class="encounter-switch">
+            <input v-model="plot.data.settings.encounterSceneGuard" type="checkbox" />
+            <span>场景门禁：睡眠 / 亲密 / 激战时筛掉无关的人</span>
+          </label>
+        </div>
+        <div class="actions">
+          <button type="button" class="bbs-btn" :class="{ 'is-on': plot.data.settings.encounterCommand === 'force' }" @click="toggleEncounterCommand('force')">{{ plot.data.settings.encounterCommand === 'force' ? '已设为下轮优先' : '下轮优先偶遇' }}</button>
+          <button type="button" class="bbs-btn" :class="{ 'is-on': plot.data.settings.encounterCommand === 'skip' }" @click="toggleEncounterCommand('skip')">{{ plot.data.settings.encounterCommand === 'skip' ? '已设为下轮暂不' : '下轮暂不偶遇' }}</button>
+        </div>
+        <p v-if="lastEncounter" class="hint">上次偶遇：{{ lastEncounter.label }} · 第 {{ lastEncounter.floor }} 楼<template v-if="lastEncounter.time"> · {{ lastEncounter.time }}</template></p>
+        <p v-else class="hint">还没有发生过偶遇。</p>
+        <div v-if="selectedEncounterEntries.length" class="encounter-selected" aria-label="已选择的偶遇候选">
           <span v-for="selected in selectedEncounterEntries" :key="`${selected.world}:${selected.uid}`" class="encounter-chip">
             {{ selected.world }} / {{ encounterLabel(selected.entry, selected.uid) }}
             <small v-if="encounterLoaded && !selected.entry" class="encounter-stale">（世界书中未找到此条目）</small>
@@ -245,8 +277,8 @@ function appendDraft() {
         <p v-if="encounterError" class="notice" role="alert">{{ encounterError }}</p>
         <template v-if="encounterLoaded">
           <div class="encounter-filters">
-            <input v-model="encounterSearch" type="search" placeholder="搜索角色名、关键词或设定…" aria-label="搜索邂逅候选" />
-            <BbsSelect v-model="encounterWorld" :options="encounterWorldOptions" aria-label="按世界书筛选邂逅候选" />
+            <input v-model="encounterSearch" type="search" placeholder="搜索角色名、关键词或设定…" aria-label="搜索偶遇候选" />
+            <BbsSelect v-model="encounterWorld" :options="encounterWorldOptions" aria-label="按世界书筛选偶遇候选" />
           </div>
           <p v-if="!encounterCatalog.length" class="hint">没有读到有正文的世界书条目。请先在 SillyTavern 中加载世界书。</p>
           <p v-else-if="!filteredEncounterEntries.length" class="hint">没有匹配的世界书条目。</p>
@@ -346,6 +378,10 @@ input[type='text'] { min-width: 180px; flex: 1; padding: 8px 11px; border: 1px s
 .preset-compatibility p { margin: 4px 0 0; color: var(--bbs-ink-muted); }
 summary { cursor: pointer; font-size: 13px; }
 .encounter-panel { display: grid; gap: 8px; padding-top: 8px; border-top: 1px solid var(--bbs-line); }
+.encounter-controls { display: grid; gap: 8px; }
+.encounter-controls .label { display: block; margin-bottom: 4px; color: var(--bbs-ink-muted); font-size: 12px; }
+.encounter-switch { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.encounter-panel .bbs-btn.is-on { border-color: var(--bbs-accent); background: var(--bbs-accent-soft); color: var(--bbs-accent); }
 .encounter-selected { display: flex; flex-wrap: wrap; gap: 6px; }
 .encounter-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 4px 8px; border-radius: 999px; background: var(--bbs-surface-2); font-size: 12px; overflow-wrap: anywhere; }
 .encounter-chip button { border: 0; padding: 0; background: transparent; color: var(--bbs-ink-muted); font: inherit; cursor: pointer; }
