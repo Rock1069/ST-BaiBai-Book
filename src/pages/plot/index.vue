@@ -245,8 +245,8 @@ function appendDraft() {
         <label>近期正文条数<input v-model.number="plot.data.settings.contextCount" type="number" min="1" max="30" /></label>
       </div>
       <details class="encounter-panel">
-        <summary>偶遇系统（{{ plot.data.settings.encounterEntries.length }} 位候选）</summary>
-        <p class="hint">从世界书里挑出可能在路上碰到的人。每轮最多来一位：先按频率掷冷却，再看当前场景该不该放人，最后按「上次同场」算出这是初次照面还是久别重逢。整条链只读本地正文与记忆，不发额外请求。</p>
+        <summary>偶遇系统（名册 {{ memory.npcs.length }} 位 · 世界书 {{ plot.data.settings.encounterEntries.length }} 位）</summary>
+        <p class="hint">候选来自两处：正文里登场过的角色会<b>自动进池</b>，不用预先挑选；下面的世界书条目只用来引入还没见过的人。每轮最多来一位：先按频率掷冷却，再看当前场景该不该放人，最后按「上次同场」算出这是初次照面还是久别重逢。整条链只读本地正文与记忆，不发额外请求。</p>
         <div class="encounter-controls">
           <div>
             <span class="label">频率</span>

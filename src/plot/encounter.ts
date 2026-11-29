@@ -179,9 +179,43 @@ export function decideEncounter(input: EncounterDecisionInput): EncounterDecisio
   return { due: true, reason: `距上次偶遇 ${gap} 楼`, gap: need };
 }
 
+export interface AutoCandidate {
+  key: string;
+  label: string;
+  npc: MemNpc;
+}
+
+/**
+ * 已登场名册里的自动候选:不用事先勾选任何条目,正文里出现过的人自动进入池子。
+ * 只排除已经在场的,剩下的交给冷却与场景门禁筛。
+ */
+export function autoCandidates(npcs: readonly MemNpc[], inSceneNames: readonly string[] = []): AutoCandidate[] {
+  const inScene = new Set(inSceneNames.filter(Boolean));
+  return npcs
+    .filter(npc => !!npc.name?.trim() && !inScene.has(npc.name))
+    .map(npc => ({ key: `npc:${npc.name}`, label: npc.name, npc }));
+}
+
+/** 把名册档案拼成偶遇资料,缺的字段自动跳过,不编内容。 */
+export function npcProfile(npc: MemNpc): string {
+  const lines = [
+    npc.gender ? `性别：${npc.gender}` : '',
+    npc.age ? `年龄：${npc.age}` : '',
+    npc.title ? `身份：${npc.title}` : '',
+    npc.relation ? `与主角的关系：${npc.relation}` : '',
+    npc.personality ? `性格：${npc.personality}` : '',
+    npc.desc ? `固定外貌：${npc.desc}` : '',
+    npc.ties ? `其他关系：${npc.ties}` : '',
+    npc.outfit ? `当前着装：${npc.outfit}` : '',
+    npc.condition ? `当前状态：${npc.condition}` : '',
+    npc.location ? `所在位置：${npc.location}` : '',
+    npc.follow ? '随主角同行' : '',
+  ].filter(Boolean);
+  return `【${npc.name}｜角色名册】\n${lines.length ? lines.join('\n') : '（名册里只有名字，按正文里已经表现出的样子写）'}`;
+}
+
 /** 该角色最后一次露面的楼层与故事时间。只扫正文,零请求。 */
-export function lastSeenOf(chat: readonly STMessage[], name: string): { floor: number; time: string } | null {
-  const key = name.trim();
+export function lastSeenOf(chat: readonly STMessage[], name: string): { floor: number; time: string } | null {  const key = name.trim();
   if (!key) return null;
   for (let i = chat.length - 1; i >= 0; i--) {
     const mes = chat[i]?.mes ?? '';

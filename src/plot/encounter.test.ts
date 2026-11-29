@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { STMessage } from '@/st/context';
 import {
-  ENCOUNTER_TUNING, classifyScene, decideEncounter, formatEncounterBrief, globalGap, lastSeenOf,
-  npcCooldownLeft, pickEncounter, screenNpc, type EncounterRecord, type SceneResult,
+  ENCOUNTER_TUNING, autoCandidates, classifyScene, decideEncounter, formatEncounterBrief, globalGap, lastSeenOf,
+  npcCooldownLeft, npcProfile, pickEncounter, screenNpc, type EncounterRecord, type SceneResult,
 } from './encounter';
 
 const msg = (mes: string): STMessage => ({ name: '角色', is_user: false, is_system: false, mes });
@@ -100,6 +100,27 @@ describe('偶遇场景门禁', () => {
   it('拥挤场景一律不放行', () => {
     const scene: SceneResult = { mode: 'crowded', doorLocked: false, focusText: '' };
     expect(screenNpc(scene, npc({ important: true })).eligible).toBe(false);
+  });
+});
+
+describe('偶遇自动候选', () => {
+  const npc = (name: string, extra: Record<string, unknown> = {}) => ({
+    id: `npc:${name}`, name, createdAt: 0, updatedAt: 0, ...extra,
+  }) as unknown as Parameters<typeof autoCandidates>[0][number];
+  it('登场过的人自动进池,在场者排除', () => {
+    const pool = autoCandidates([npc('艾琳'), npc('掌柜'), npc('陆家豪')], ['陆家豪']);
+    expect(pool.map(item => item.label)).toEqual(['艾琳', '掌柜']);
+    expect(pool[0].key).toBe('npc:艾琳');
+  });
+  it('名册字段拼成资料,缺字段不编内容', () => {
+    const profile = npcProfile(npc('艾琳', { relation: '主角的师姐,冷淡', outfit: '月白外袍', condition: '左臂有伤' }));
+    expect(profile).toContain('艾琳');
+    expect(profile).toContain('主角的师姐');
+    expect(profile).toContain('月白外袍');
+    expect(profile).not.toContain('性格');
+  });
+  it('只有名字时给出兜底说明', () => {
+    expect(npcProfile(npc('无名氏'))).toContain('只有名字');
   });
 });
 

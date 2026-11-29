@@ -10,7 +10,7 @@ import { cleanBody, stripThinkBlocks } from '@/memory/timeTag';
 import { prepareWeather } from '@/weather/store';
 import { refreshPlotMessageCards } from '@/plotMessageCards';
 import { buildPlotMessages, builtInPlotDirective, isPlotPromptMode, normalizePlotData, normalizePlotTurnPlan, plotEligible, plotInjection, PLOT_KEY, PLOT_PROMPT_KEY, shouldRunPlot, type PlotRecord, type PlotTurnPlan } from './model';
-import { ENCOUNTER_TUNING, classifyScene, decideEncounter, formatEncounterBrief, lastSeenOf, npcCooldownLeft, pickEncounter, screenNpc } from './encounter';
+import { ENCOUNTER_TUNING, autoCandidates, classifyScene, decideEncounter, formatEncounterBrief, lastSeenOf, npcCooldownLeft, npcProfile, pickEncounter, screenNpc } from './encounter';
 import { plotBeatCandidates, selectPlotHistory } from './architecture';
 import { DEM_STABS_DIRECTIVE, selectedDemStabsPlan } from './demStabs';
 import { activePlotTasks, currentPlotPreset, exportPlotPreset, extractTaskOutput, parsePlotPresets, plotPresetDirective, recalledDetails, renderPresetMessages, type PlotMaterials, type PlotPreset } from './presets';
@@ -320,18 +320,29 @@ export async function generatePlot(input = plot.data.draft, weatherPrepared = fa
       salt: memory.state.time || String(memory.npcs.length), scene,
     });
     const tuning = settings.encounterFrequency === 'off' ? null : ENCOUNTER_TUNING[settings.encounterFrequency];
-    let encounterPick: { world: string; uid: string; key: string; label: string; profile: string } | undefined;
-    if (settings.encounterEntries.length && due.due) {
-      const pool = settings.encounterEntries.map(ref => ({ world: ref.world, uid: ref.uid, key: `${ref.world}/${ref.uid}` }));
+    let encounterPick: { key: string; label: string; profile: string } | undefined;
+    if (due.due) {
+      // 两路候选：正文里登场过的人自动进池（零配置），世界书条目用来引入还没见过的人。
+      const autoPool = autoCandidates(memory.npcs, inSceneNames);
+      const manualPool = settings.encounterEntries.map(ref => ({ key: `${ref.world}/${ref.uid}`, world: ref.world, uid: ref.uid }));
       const tried = new Set<string>();
-      for (let attempt = 0; attempt < 4; attempt++) {
+      for (let attempt = 0; attempt < 4 && (autoPool.length || manualPool.length); attempt++) {
         if (!current()) break;
-        const candidate = pickEncounter(pool.filter(item => !tried.has(item.key)), plot.data.encounterLog);
-        if (!candidate) break;
-        tried.add(candidate.key);
-        if (tuning && npcCooldownLeft(plot.data.encounterLog, candidate.key, ctx.chat.length, tuning) > 0) continue;
-        const profile = await abortable(fetchEncounterProfile(candidate.world, candidate.uid), ctrl.signal);
-        const label = profile.match(/^【([^｜]+)｜/)?.[1]?.trim() || candidate.uid;
+        const autoCandidate = pickEncounter(autoPool.filter(item => !tried.has(item.key)), plot.data.encounterLog);
+        const manualCandidate = autoCandidate ? null : pickEncounter(manualPool.filter(item => !tried.has(item.key)), plot.data.encounterLog);
+        if (!autoCandidate && !manualCandidate) break;
+        const key = autoCandidate?.key ?? manualCandidate!.key;
+        tried.add(key);
+        if (tuning && npcCooldownLeft(plot.data.encounterLog, key, ctx.chat.length, tuning) > 0) continue;
+
+        if (autoCandidate) {
+          if (!sceneAllowed && !screenNpc(scene, autoCandidate.npc, inSceneNames).eligible) continue;
+          encounterPick = { key, label: autoCandidate.label, profile: npcProfile(autoCandidate.npc) };
+          break;
+        }
+
+        const profile = await abortable(fetchEncounterProfile(manualCandidate!.world, manualCandidate!.uid), ctrl.signal);
+        const label = profile.match(/^【([^｜]+)｜/)?.[1]?.trim() || manualCandidate!.uid;
         // 已经在场的人不需要再"偶遇"一次。
         if (inSceneNames.some(name => name === label || (label.length > 1 && name.includes(label)))) continue;
         const npc = memory.npcs.find(item => item.name === label || (label.length > 1 && item.name.includes(label)));
@@ -339,7 +350,7 @@ export async function generatePlot(input = plot.data.draft, weatherPrepared = fa
           const verdict = npc ? screenNpc(scene, npc, inSceneNames) : { eligible: false, reason: '', tag: '' };
           if (!verdict.eligible) continue;
         }
-        encounterPick = { ...candidate, label, profile };
+        encounterPick = { key, label, profile };
         break;
       }
     }
