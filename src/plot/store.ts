@@ -363,6 +363,8 @@ export async function generatePlot(input = plot.data.draft, weatherPrepared = fa
       ? formatEncounterBrief(
         encounterPick.label, known, ctx.chat.length, memory.state.time,
         previous?.snapshot, npcNow ? { condition: npcNow.condition, outfit: npcNow.outfit } : undefined,
+        // 重逢时把他这段时间听说的版本带上:传闻是走样的,他只该说得像"听说"
+        memory.knows.filter(item => item.npc === encounterPick!.label),
       )
       : '';
     // 剧情外交互的余波:只给与在场者有关的最近几条,让推演把它们演成可见迹象。

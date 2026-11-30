@@ -7,6 +7,7 @@ import { NPC_AFFINITY_FIELDS, affinityLevelFromInput, fmtNpcAffinity } from '@/m
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import ModalMask from '@/components/ModalMask.vue';
 import SummaryOnlyNotice from '@/components/SummaryOnlyNotice.vue';
+import KnowledgePanel from './KnowledgePanel.vue';
 import { addCharacterMilestone, classifyNpcPresence, editNpc, removeCharacterMilestone, removeNpc, setNpcFollow, setNpcImportant, setNpcTies, setProtagonist, upsertNpc, addLifeDetail, removeLifeDetail, updateCharacterMilestone, updateLifeDetail } from '@/memory/apply';
 import { derivedMeta, memory } from '@/memory/store';
 import { buildNpcNetwork, removeNpcRelationshipTie, removeNpcRelationshipsTo, setNpcRelationshipTie, type NpcNetworkEdge } from '@/memory/npcNetwork';
@@ -1209,6 +1210,8 @@ function confirmRemove() {
     >
       删除「{{ removing?.name }}」。此操作写入最新摘要,删除楼层可回退。
     </ConfirmDialog>
+
+    <KnowledgePanel />
   </section>
 </template>
 

@@ -1,6 +1,6 @@
 import type { STMessage } from '@/st/context';
 import { parseTimeRange } from '@/memory/timeTag';
-import type { MemNpc } from '@/memory/types';
+import type { MemKnow, MemNpc } from '@/memory/types';
 
 /**
  * 偶遇系统的纯逻辑层:全部基于本地已有的聊天正文与记忆状态,不发任何请求。
@@ -257,7 +257,8 @@ export function pickEncounter<T extends { key: string }>(
 
 /**
  * 把「初次登场 / 隔了多久重逢」交给推演,避免模型自己编时间差。
- * 有快照时给出伤势与衣着的变化,没有就只给时间差。
+ * 有快照时给出伤势与衣着的变化;有知情账本时给出他这段时间听说的版本——
+ * 传闻是走样的,必须让他说得像"听说",不能像亲眼所见。
  */
 export function formatEncounterBrief(
   label: string,
@@ -266,8 +267,18 @@ export function formatEncounterBrief(
   nowTime: string,
   snapshot?: EncounterSnapshot,
   current?: EncounterSnapshot,
+  heard?: readonly MemKnow[],
 ): string {
-  if (!seen) return `【${label}】此前没有同场记录,按初次照面处理:不得写成熟人、旧识或"早就见过"。`;
+  const rumorLines = (heard ?? [])
+    .filter(item => item.source === 'rumor')
+    .slice(-2)
+    .map(item => `  - ${item.fact}`);
+  const heardBlock = rumorLines.length
+    ? `\n他这段时间听说了：\n${rumorLines.join('\n')}\n这些都是传闻与转述，未必是真的。他提及时要写得像"听说"，不能写成亲眼所见。`
+    : '';
+  if (!seen) {
+    return `【${label}】此前没有同场记录,按初次照面处理:不得写成熟人、旧识或"早就见过"。${heardBlock}`;
+  }
   const gapFloor = Math.max(0, nowFloor - seen.floor);
   const when = seen.time ? `,当时故事时间是 ${seen.time}` : '';
   const now = nowTime && nowTime !== seen.time ? `,现在是 ${nowTime}` : '';
@@ -279,5 +290,5 @@ export function formatEncounterBrief(
   const oldOutfit = snapshot?.outfit?.trim();
   if (curOutfit && curOutfit !== oldOutfit) changes.push(`衣着变化:${curOutfit}`);
   const detail = changes.length ? `\n${changes.join('\n')}` : '';
-  return `【${label}】上次同场在第 ${seen.floor} 楼${when},相隔 ${gapFloor} 楼${now}。按久别重逢处理:交代这段时间的去向,用伤势、衣着、神态或随身物体现变化,不要写成一小时前刚分开。${detail}`;
+  return `【${label}】上次同场在第 ${seen.floor} 楼${when},相隔 ${gapFloor} 楼${now}。按久别重逢处理:交代这段时间的去向,用伤势、衣着、神态或随身物体现变化,不要写成一小时前刚分开。${detail}${heardBlock}`;
 }

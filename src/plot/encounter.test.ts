@@ -144,6 +144,18 @@ describe('偶遇同场记忆', () => {
     expect(again).toContain('痊愈');
     expect(again).toContain('换了深色外袍');
   });
+  it('重逢时带上他这段时间听说的版本,并限定只能说得像听说', () => {
+    const brief = formatEncounterBrief(
+      '艾琳', { floor: 20, time: '第三日 14:25' }, 40, '第四日 10:00', undefined, undefined,
+      [{ id: 'k1', npc: '艾琳', fact: '坊间隐约有人议论，说你在城西当铺露过面', source: 'rumor', factKey: 'k1', hops: 1 },
+        { id: 'k2', npc: '艾琳', fact: '房契在城西当铺', source: 'witness', factKey: 'k2', hops: 0 }],
+    );
+    expect(brief).toContain('他这段时间听说了');
+    expect(brief).toContain('城西当铺露过面');
+    expect(brief).toContain('不能写成亲眼所见');
+    // 亲历记录不进"听说"段,避免把已知混成传闻
+    expect(brief).not.toContain('房契在城西当铺');
+  });
   it('挑人时避开最近两次出现过的人', () => {
     const pool = [{ key: 'a' }, { key: 'b' }, { key: 'c' }];
     const picked = pickEncounter(pool, [record(1, 'a'), record(2, 'b')], () => 0.99);
