@@ -680,7 +680,7 @@ export type SceneOp =
   | { op: 'remove'; path: string[] };
 
 /** AI 摘要返回的完整 JSON(协议保持不变:AI 只产 add/update/remove/resolve) */
-/** AI 输出的知情增量:谁知道了什么,以及谁把什么散布了出去。 */
+/** AI 输出的知情增量:谁知道了什么、谁把什么散布了出去,以及对已有条目的纠正。 */
 export interface KnowDelta {
   add?: Array<{
     /** 实际获知者姓名 */
@@ -692,6 +692,10 @@ export interface KnowDelta {
     /** 本轮正文中的逐字依据 */
     evidence?: string;
   }>;
+  /** 纠正已有条目:按提示词里展示的 k 编号或稳定 id 引用。改完会挪到末尾,免得被注入上限截掉 */
+  update?: Array<{ id: string; fact: string }>;
+  /** 删除已有条目(认知被推翻、当事人已死等) */
+  remove?: string[];
   rumor?: Array<{
     /** 散布者姓名 */
     origin: string;

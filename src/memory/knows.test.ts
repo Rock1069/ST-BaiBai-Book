@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   applyInteractions, applyKnows, cleanInteractions, cleanKnows, diffuseRumors, distortRumor,
-  factKeyOf, formatInteractionTraces, formatKnows, type KnowState,
+  factKeyOf, finalizeKnows, formatInteractionTraces, formatKnows, selectKnowsForSummary, type KnowState,
 } from './knows';
 import type { MemNpc } from './types';
 
@@ -81,6 +81,45 @@ describe('传闻扩散', () => {
   });
 });
 
+describe('知情条目的纠正与删除', () => {
+  it('按 k 编号纠正,改完挪到末尾', () => {
+    const s = state([]);
+    applyKnows(s, { add: [
+      { npc: '艾琳', fact: '钥匙在车里', source: 'heard' },
+      { npc: '艾琳', fact: '她喜欢雨天', source: 'witness' },
+    ] }, 1, '');
+    const shown = selectKnowsForSummary(s.knows, ['艾琳']);
+    expect(shown).toHaveLength(2);
+    const delta = finalizeKnows({ update: [{ id: 'k1', fact: '钥匙其实在抽屉里' }] }, shown, ['艾琳']);
+    applyKnows(s, delta, 2, '');
+    expect(s.knows.at(-1)?.fact).toBe('钥匙其实在抽屉里');
+    expect(s.knows).toHaveLength(2);
+  });
+  it('按编号删除,不存在的引用直接丢弃', () => {
+    const s = state([]);
+    applyKnows(s, { add: [{ npc: '艾琳', fact: '钥匙在车里', source: 'heard' }] }, 1, '');
+    const shown = selectKnowsForSummary(s.knows, ['艾琳']);
+    applyKnows(s, finalizeKnows({ remove: ['k1'] }, shown, ['艾琳']), 2, '');
+    expect(s.knows).toHaveLength(0);
+    expect(finalizeKnows({ remove: ['k9'] }, shown, ['艾琳']).remove).toBeUndefined();
+  });
+  it('名册外的获知者被丢弃', () => {
+    const delta = finalizeKnows({ add: [{ npc: '不存在的人', fact: '他知道了一切', source: 'witness' }] }, [], ['艾琳']);
+    expect(delta.add).toBeUndefined();
+  });
+  it('纠正后撞成同一句时只留一条', () => {
+    const s = state([]);
+    applyKnows(s, { add: [
+      { npc: '艾琳', fact: '钥匙在车里', source: 'heard' },
+      { npc: '艾琳', fact: '钥匙在抽屉里', source: 'witness' },
+    ] }, 1, '');
+    const shown = selectKnowsForSummary(s.knows, ['艾琳']);
+    applyKnows(s, finalizeKnows({ update: [{ id: 'k1', fact: '钥匙在抽屉里' }] }, shown, ['艾琳']), 2, '');
+    expect(s.knows).toHaveLength(1);
+    expect(s.knows[0].fact).toBe('钥匙在抽屉里');
+  });
+});
+
 describe('幕后交互与注入格式', () => {
   it('同一对同一件事只记一次', () => {
     const s = { interactions: [] as Parameters<typeof applyInteractions>[0]['interactions'] };
@@ -90,16 +129,18 @@ describe('幕后交互与注入格式', () => {
     expect(s.interactions).toHaveLength(1);
     expect(s.interactions[0].floor).toBe(3);
   });
-  it('只列有记录的人,没记录的不写"不知道"', () => {
+  it('只列有记录的人,没记录的人写「暂无记录」', () => {
     const block = formatKnows(['艾琳', '路人'], [
       { id: 'k1', npc: '艾琳', fact: '钥匙在车里', source: 'witness', factKey: 'k1', hops: 0 },
       { id: 'k2', npc: '艾琳', fact: '有人议论当铺', source: 'rumor', factKey: 'k2', hops: 1 },
-    ]);
+    ], '陆家豪');
     expect(block).toContain('艾琳');
-    expect(block).toContain('[已知] 钥匙在车里');
+    expect(block).toContain('钥匙在车里');
     expect(block).toContain('[听闻] 有人议论当铺');
-    expect(block).not.toContain('路人');
-    expect(formatKnows(['路人'], [])).toBe('');
+    // 没记录的角色也要出现:这样「没记=不知道」才对他生效
+    expect(block).toContain('路人：暂无记录');
+    expect(block).toContain('陆家豪');
+    expect(formatKnows(['路人'], [])).toContain('暂无记录');
   });
   it('余波痕迹只给与在场者有关的条目', () => {
     const traces = formatInteractionTraces(['艾琳'], [

@@ -49,6 +49,17 @@ export function cleanKnows(raw: unknown): KnowDelta {
     return [{ npc, fact, source, evidence: text(item.evidence, 200) || undefined }];
   });
   if (adds.length) out.add = adds.slice(0, 12);
+  const updates = (Array.isArray(raw.update) ? raw.update : []).flatMap(item => {
+    if (!isRecord(item)) return [];
+    const id = text(item.id, 120);
+    const fact = text(item.fact, 200);
+    if (!id || !fact) return [];
+    return [{ id, fact }];
+  });
+  if (updates.length) out.update = updates.slice(0, 8);
+  const removes = (Array.isArray(raw.remove) ? raw.remove : [])
+    .map(item => text(isRecord(item) ? item.id : item, 120)).filter(Boolean);
+  if (removes.length) out.remove = removes.slice(0, 8);
   const rumorRaw = Array.isArray(raw.rumor) ? raw.rumor : [];
   const rumors = rumorRaw.flatMap(item => {
     if (!isRecord(item)) return [];
@@ -59,6 +70,37 @@ export function cleanKnows(raw: unknown): KnowDelta {
   });
   if (rumors.length) out.rumor = rumors.slice(0, 4);
   return out;
+}
+
+/**
+ * 按提示词里展示的顺序把 k1/k2… 翻成稳定 id;已是 kn: 的原样保留,查无的丢弃。
+ * 与原作者那套 knowledge 的引用方式一致,避免模型抄编号时错位。
+ */
+export function finalizeKnows(raw: unknown, shown: readonly MemKnow[], npcNames: readonly string[]): KnowDelta {
+  const delta = cleanKnows(raw);
+  const canonical = new Map<string, string>();
+  for (const name of npcNames) if (name?.trim()) canonical.set(name.trim().toLowerCase(), name.trim());
+  // 名册外的获知者丢弃:避免 AI 编出不在场的人
+  if (delta.add) {
+    delta.add = delta.add.filter(item => !canonical.size || canonical.has(item.npc.trim().toLowerCase()));
+    if (!delta.add.length) delete delta.add;
+  }
+  if (!delta.update && !delta.remove) return delta;
+  const resolve = (ref: string): string | null => {
+    if (!ref) return null;
+    if (ref.startsWith('kn:')) return ref;
+    const match = ref.match(/^k(\d+)$/i);
+    if (!match) return null;
+    return shown[Number(match[1]) - 1]?.id ?? null;
+  };
+  const update = (delta.update ?? []).flatMap(item => {
+    const id = resolve(item.id);
+    return id ? [{ id, fact: item.fact }] : [];
+  });
+  const remove = (delta.remove ?? []).map(resolve).filter((id): id is string => !!id);
+  if (update.length) delta.update = update; else delete delta.update;
+  if (remove.length) delta.remove = remove; else delete delta.remove;
+  return delta;
 }
 
 export function cleanInteractions(raw: unknown): MemInteraction[] {
@@ -106,22 +148,39 @@ export interface KnowState {
   npcs: MemNpc[];
 }
 
-/** 套用一层 delta 的知情与交互。floor/time 用于展示与回退定位。 */
+/** 套用一层 delta 的知情与交互。floor/time 用于展示与回退定位;id 由楼层与序号决定,重放稳定。 */
 export function applyKnows(state: KnowState, delta: KnowDelta | undefined, floor: number, time: string): void {
   if (!delta) return;
-  for (const item of delta.add ?? []) {
-    const factKey = factKeyOf(item.fact);
+  // 先改/删旧条再加新条:纠正认知时「删旧加新」不会误删刚加的
+  for (const item of delta.update ?? []) {
+    const idx = state.knows.findIndex(k => k.id === item.id);
+    if (idx < 0) continue;
+    const [moved] = state.knows.splice(idx, 1);
+    moved.fact = item.fact;
+    moved.factKey = factKeyOf(item.fact);
+    moved.floor = floor;
+    moved.time = time;
+    // 改完和另一条撞成同一句 → 丢掉改的这条,那句话已经有条目记着
+    if (state.knows.some(k => k.npc === moved.npc && k.factKey === moved.factKey)) continue;
+    // 挪到末尾:被纠正的认知往往最要紧,不能按最初记下的时间被注入上限截掉
+    state.knows.push(moved);
+  }
+  for (const id of delta.remove ?? []) {
+    const idx = state.knows.findIndex(k => k.id === id);
+    if (idx >= 0) state.knows.splice(idx, 1);
+  }
+  (delta.add ?? []).forEach((item, index) => {
     upsertKnow(state.knows, {
-      id: `kn_${floor}_${state.knows.length}`,
+      id: `kn:${floor}#${index}`,
       npc: item.npc,
       fact: item.fact,
       source: item.source ?? 'witness',
-      factKey,
+      factKey: factKeyOf(item.fact),
       hops: 0,
       floor,
       time,
     });
-  }
+  });
   for (const item of delta.rumor ?? []) {
     const body = rumorBody(item.content, item.location, item.secret === true);
     const factKey = factKeyOf(body);
@@ -177,7 +236,7 @@ export function diffuseRumors(state: KnowState, floor: number, time: string): Di
       rumor.heardBy.push(name);
       const hops = Math.min(MAX_RUMOR_HOPS, rumor.heardBy.length - 1);
       upsertKnow(state.knows, {
-        id: `kn_${floor}_${state.knows.length}`,
+        id: `kn:${floor}r:${name}`,
         npc: name,
         fact: distortRumor(rumor.content, hops),
         source: 'rumor',
@@ -193,22 +252,63 @@ export function diffuseRumors(state: KnowState, floor: number, time: string): Di
   return { propagated };
 }
 
+/** 副 API 只看给定角色的清单(省 token);每人取最近几条。返回顺序即 k1/k2… 编号 */
+export function selectKnowsForSummary(list: readonly MemKnow[], names: readonly string[], perName = 4): MemKnow[] {
+  const seen = new Set<string>();
+  const out: MemKnow[] = [];
+  for (const raw of names) {
+    const name = raw?.trim();
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    out.push(...list.filter(item => item.npc === name).slice(-perName));
+  }
+  return out;
+}
+
+/** 渲染给副 API:按角色分组,编号全局连续(须与 selectKnowsForSummary 的顺序一致) */
+export function fmtKnowsForSummary(shown: readonly MemKnow[]): string {
+  if (!shown.length) return '  (无)';
+  const lines: string[] = [];
+  let current = '';
+  shown.forEach((item, i) => {
+    if (item.npc !== current) {
+      current = item.npc;
+      lines.push(`  ${current}:`);
+    }
+    lines.push(`    k${i + 1}. ${item.fact}${item.source === 'rumor' ? '（传闻）' : ''}`);
+  });
+  return lines.join('\n');
+}
+
+/** 注入时每个角色最多发几条:相处久了清单会很长,全发太占上下文。 */
+export const KNOWS_INJECT_CAP = 12;
+
 /**
  * 注入用:把这些角色各自知道的事拼成一段。
- * 只列有记录的:没有记录不等于明确不知道,所以不逐一列"不知道"。
+ * 没记录的角色也列「暂无记录」——这样「没记=不知道」才对他生效,而不是被当成没提过就默认全知。
+ * 叮嘱只锁私事:看得见的、公开的、按关系本该知道的照常知道,免得矫枉过正变成集体失忆。
  */
-export function formatKnows(names: readonly string[], knows: readonly MemKnow[], perName = 3): string {
-  const wanted = names.map(name => name?.trim()).filter((name): name is string => !!name);
-  if (!wanted.length || !knows.length) return '';
-  const lines: string[] = [];
-  for (const name of wanted) {
-    const mine = knows.filter(item => item.npc === name).slice(-perName);
-    if (!mine.length) continue;
-    const body = mine.map(item => `  - [${item.source === 'rumor' ? '听闻' : '已知'}] ${item.fact}`).join('\n');
-    lines.push(`${name}：\n${body}`);
+export function formatKnows(names: readonly string[], knows: readonly MemKnow[], userName = '', perName = KNOWS_INJECT_CAP): string {
+  const seen = new Set<string>();
+  const rows: string[] = [];
+  for (const raw of names) {
+    const name = raw?.trim();
+    if (!name || seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+    const mine = knows.filter(item => item.npc === name);
+    if (!mine.length) {
+      rows.push(`${name}：暂无记录`);
+      continue;
+    }
+    const shown = mine.slice(-perName);
+    const more = mine.length - shown.length;
+    const body = shown.map(item => `  - ${item.source === 'rumor' ? '[听闻] ' : ''}${item.fact}`).join('\n');
+    rows.push(`${name}：${more > 0 ? `（另有 ${more} 条较早的从略）` : ''}\n${body}`);
   }
-  if (!lines.length) return '';
-  return `【在场角色各自知道什么｜未列出的内容他们并不知道】\n${lines.join('\n')}`;
+  if (!rows.length) return '';
+  const who = userName || '主角';
+  return `【角色对${who}的了解｜下列角色只知道这里记下的${who}私事：身世、过往经历、秘密、私人喜好。没写的就当该角色不知道，除非剧情里交代过该角色得知；别让角色凭人设或世界书说出自己不该知道的事。看得见的外貌举止、公开身份，以及按其与${who}的关系本该知道的，照常知道。带[听闻]的是传闻与转述，未必是真的：角色按自己以为的说话行事，不要替他看穿】
+${rows.join('\n')}`;
 }
 
 /** 推演用:近期与这些角色有关的幕后交互余波。 */

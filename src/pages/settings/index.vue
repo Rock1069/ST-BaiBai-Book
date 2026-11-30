@@ -276,7 +276,7 @@ const PROMPT_METAS: PromptMeta[] = [
   {
     key: 'jailbreak',
     label: '破限提示词',
-    hint: '作为置顶 system 附加在摘要/总结请求里,降低副 API 拒答率。留空则用内置默认。',
+    hint: '作为置顶 system 附加在摘要/重摘要/检索重写请求里，降低副 API 拒答率。内置默认承认材料是既成事实，但保留现实伤害与未成年边界，并强制按原文记录拒绝、条件与强迫，不得美化。留空则用内置默认。',
     builtin: JAILBREAK_PROMPT,
     macros: [],
   },

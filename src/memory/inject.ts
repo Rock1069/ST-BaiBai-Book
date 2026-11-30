@@ -631,7 +631,7 @@ export function buildStateInjectionText(): string {
   const presentNames = memory.npcs
     .filter(npc => classifyNpcPresence(npc, memory.scenes, here, locPath) === 'present')
     .map(npc => npc.name);
-  const knowBlock = formatKnows(presentNames, memory.knows);
+  const knowBlock = formatKnows(presentNames, memory.knows, getContext()?.name1 ?? '');
   if (knowBlock) st.push(knowBlock);
 
   const openPlans = memory.plans

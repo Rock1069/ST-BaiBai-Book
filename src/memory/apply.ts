@@ -400,7 +400,7 @@ function cleanStoredDelta(raw: StoredDelta): StoredDelta {
   }
 
   const knows = cleanKnows(raw.knows);
-  if (knows.add?.length || knows.rumor?.length) out.knows = knows;
+  if (knows.add?.length || knows.update?.length || knows.remove?.length || knows.rumor?.length) out.knows = knows;
   const interactions = cleanInteractions(raw.interactions);
   if (interactions.length) out.interactions = interactions;
 

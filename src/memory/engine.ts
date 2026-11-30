@@ -11,6 +11,7 @@ import { WEATHER_KEY, groundedWeatherElapsed, normalizeWeatherData } from '@/wea
 import { extractJsonObject } from './json';
 import { clearInjection, refreshInjection, renderHistoryNodes, selectHistoryNodesBefore } from './inject';
 import { buildBatchSummaryPrompt, buildBatchThinking, buildCharCardSystem, buildPersonaSystem, buildResummaryPrompt, buildSummaryPrompt, buildSummaryThinking, buildWorldInfoSystem, fmtItemLogInline, JAILBREAK_PROMPT, RESUMMARY_THINKING_CHECKLIST, RESUMMARY_THINKING_PREFILL, selectRecentResolvedPlans } from './prompts';
+import { finalizeKnows, selectKnowsForSummary } from './knows';
 import { clampToTimeTags, cleanBody, parseTimeRange, syncTimeTagRegex, writeItemLogTag, writeVarLogTag } from './timeTag';
 import { renderSourceHints, type SourceExcerpt } from './sourceHints';
 import { memory, recomputeDerived, scheduleLeafFlush } from './store';
@@ -1232,6 +1233,12 @@ async function summarizeFloorWork(
   const persona = fetchUserPersona();
 
   const openPlansOrdered = stateBefore.plans.filter(p => p.status === 'open');
+  // 知情清单的取值范围:主角 + 已登场角色 + 本楼新登场的名字(与下面 knowNames 完全一致)
+  const knowNames = [
+    ctx.name1, ctx.name2,
+    ...stateBefore.npcs.map(n => n.name),
+  ].filter((name): name is string => !!name?.trim());
+  const shownKnows = selectKnowsForSummary(stateBefore.knows, knowNames, 4);
   const prompt = buildSummaryPrompt({
     user: ctx.name1,
     char: ctx.name2,
@@ -1249,6 +1256,8 @@ async function summarizeFloorWork(
       // 在场标记按「本楼之前」的状态算,要 AI 逐个对照做离场/归场对账(与注入端同一权威判定)
       presence: classifyNpcPresence(n, stateBefore.scenes, stateBefore.state.location, stateBefore.state.locationPath) })),
     openPlans: openPlansOrdered.map(p => ({ kind: p.kind, content: p.content, createdTime: p.createdTime, targetTime: p.targetTime })),
+    // 知情清单:与渲染同源,后续 finalizeKnows 靠它把 k 编号翻回稳定 id
+    knows: shownKnows,
     // 近期已完成计划:与注入端同口径,截止点用本楼之前的状态(不泄漏未来)
     resolvedPlans: selectRecentResolvedPlans(stateBefore.plans, apiSettings.recentResolvedPlansCount),
     history,
@@ -1281,7 +1290,9 @@ async function summarizeFloorWork(
     if (!d || !summary) {
       throw new Error(raw.trim() ? '摘要失败:AI道歉或掉格式' : '摘要失败:AI空回');
     }
-    return { ...d, summary } as SummaryDelta & { summary: string };
+    // 把 k1/k2… 翻成稳定 id 后再交给下游:重放时 id 由楼层与序号决定,不会错位
+    const knows = finalizeKnows((d as Record<string, unknown>).knows, shownKnows, knowNames);
+    return { ...d, summary, knows } as SummaryDelta & { summary: string };
   });
 
   applyLeafForFloor(chat, aiFloor, delta, stateBefore, options.replaceLeaf, content);
